@@ -26,7 +26,7 @@
 - `npm run dev` 실행. 화면에 나온 주소를 브라우저로 연다
 - `npm test` 자동 테스트
 
-조작감 수치는 `src/config/tuning.ts`, 해 높이나 안개 같은 분위기 값은 `src/config/look.ts` 에 모여 있다.
+조작감 수치는 `src/config/tuning.ts`, 레이스 규칙의 수치는 `src/config/race.ts`, 해 높이나 안개 같은 분위기 값은 `src/config/look.ts` 에 모여 있다.
 길 폭과 가드레일, 터널 벽의 자리는 `src/world/gen/width.ts` 에 있다. 바꾸면 `assets/blender/structures.py` 로 터널과 다리도 다시 만들어야 한다.
 
 ## 배포

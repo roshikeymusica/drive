@@ -4,7 +4,7 @@ import { SEGMENT, bankOf } from './road';
 import { FIXTURES, beside, fixturesAt, polePair, type FixtureKind } from './roadside';
 import { BUSHES, CLIFFS, CLIFF_CELL, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, isTree, plantAt } from './plants';
 import { BORE_LENGTH, daylight, depthIn } from './sites';
-import { LOT_EDGE, PAVED_HALF, RAIL_D, SHOULDER } from './width';
+import { FLAT_HALF, LOT_EDGE, PAVED_HALF, RAIL_D, SHOULDER } from './width';
 import { SEA_LIMIT, type Terrain } from './terrain';
 
 /**
@@ -48,7 +48,7 @@ export interface ChunkData {
     positions: Float32Array;
     normals: Float32Array;
     colors: Float32Array;
-    /** 터널이 지나는 청크에만 있다: 길에서 좌우 거리, 길바닥보다 높은 정도. 터널 속을 비울 때 쓴다 */
+    /** 터널이 지나는 청크에만 있다: 길에서 좌우 거리, 기울기까지 친 길바닥보다 높은 정도. 터널 속을 비울 때 쓴다 */
     bore: Float32Array | null;
   } | null;
   road: RoadStrip | null;
@@ -153,7 +153,8 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
       if (bore) {
         const hit = t.road.nearest(x0 + i * step, z0 + j * step, FAR);
         bore[(v / 3) * 2] = hit ? hit.d : FAR;
-        bore[(v / 3) * 2 + 1] = hit ? y - hit.y : FAR;
+        // 커브에서 기운 만큼을 빼야 터널 앞뒤 길가의 땅까지 지워지지 않는다
+        bore[(v / 3) * 2 + 1] = hit ? y - hit.y + bankOf(hit.curvature) * clamp(hit.d, -FLAT_HALF, FLAT_HALF) : FAR;
       }
     }
   }
@@ -289,15 +290,18 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
         idx.push(q, q + W, q + 1, q + 1, q + W, q + W + 1);
       }
       if (lod < 2) {
-        const edge = (p: number) => {
-          const e = beside(r, p, -RAIL_D);
+        const edge = (p: number, side = -1) => {
+          const e = beside(r, p, side * RAIL_D);
           return [e.x - x0, e.y, e.z - z0] as const;
         };
+        // 언덕 쪽은 거꾸로 이어서 앞면이 길을 보게 한다
+        if (t.walled && t.road.hasRail(r, i, 1)) list('rail').addSpan(...edge(i + 1, 1), ...edge(i, 1));
         if (t.road.hasRail(r, i)) {
           list('rail').addSpan(...edge(i), ...edge(i + 1));
           // 가드레일이 끊기는 곳은 둥글게 말린 끝으로 마감한다
-          if (!t.road.hasRail(r, i - 1)) list('rail_a').add(...edge(i), r.heading[i]!, 1, 1, 1, 1);
-          if (!t.road.hasRail(r, i + 1)) list('rail_b').add(...edge(i + 1), r.heading[i + 1]!, 1, 1, 1, 1);
+          const open = !t.walled; // 레이스 맵에서는 늘 벽이나 난간에 닿아 끝난다
+          if (open && !t.road.hasRail(r, i - 1)) list('rail_a').add(...edge(i), r.heading[i]!, 1, 1, 1, 1);
+          if (open && !t.road.hasRail(r, i + 1)) list('rail_b').add(...edge(i + 1), r.heading[i + 1]!, 1, 1, 1, 1);
         }
         for (const f of fixturesAt(t, r, i)) {
           if (lod > 0 && SMALL.has(f.kind)) continue;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sound } from './audio/sound';
+import { defaultTuning } from './config/tuning';
 import { FixedStep } from './core/fixedStep';
 import { Input } from './core/input';
 import { DEG, clamp, smoothstep } from './core/math';
@@ -7,8 +8,9 @@ import { RenderOrigin } from './core/origin';
 import { seedFromText } from './core/random';
 import { Burst } from './fx/burst';
 import { TireFx } from './fx/tireFx';
+import { AiMatch } from './modes/aiMatch';
 import { Free } from './modes/free';
-import type { Frame, ModeId, Play } from './modes/modes';
+import { IDLE, type Frame, type ModeId, type Play } from './modes/modes';
 import { readRoute } from './modes/route';
 import { Title } from './modes/title';
 import { ModelLoader } from './render/modelLoader';
@@ -21,15 +23,15 @@ import { effectiveQuality, loadSettings } from './ui/settings';
 import { CarVisual, createPlaceholderCar } from './vehicle/carModel';
 import { ChaseCamera } from './vehicle/chaseCamera';
 import { collide, type Hit } from './vehicle/collision';
-import { createCar, interpolateCar, sinkCar, stepCar, type CarInput } from './vehicle/physics';
+import { createCar, interpolateCar, sinkCar, stepCar } from './vehicle/physics';
 import { indoor } from './world/atmosphere';
 import { CoastWorld } from './world/coastWorld';
+import { Course, type Pose } from './world/gen/course';
 import { isTree } from './world/gen/plants';
 import { Obstacles } from './world/obstacles';
 import { WorldGround } from './world/worldGround';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
-const IDLE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
 // 물에 빠졌을 때: 어두워지기 시작, 완전히 어두워져 길로 옮김, 다시 밝아짐 (초)
 const SINK_FADE = 0.3;
@@ -41,6 +43,9 @@ function start(): void {
   renderer.shadowMap.enabled = true;
 
   const tuning = loadTuning();
+  const stock = defaultTuning();
+  /** 지금 쓰는 조작감. 레이스에서는 모두 같은 조건이 되게 기본값으로 고정한다 */
+  const feel = () => (play.match ? stock : tuning);
   const settings = loadSettings(() => guessQuality(renderer.getContext()));
   const panel = new DebugPanel(tuning);
   const input = new Input();
@@ -124,28 +129,33 @@ function start(): void {
   });
 
   // ---- 차를 길 위에 놓기
-  const putOnRoad = (x: number, z: number, heading: number) => {
-    const p = ground.recover(x, z, heading);
-    car = { ...createCar(p.x, p.z, p.heading), y: p.y };
+  const place = (p: Pose) => {
+    car = { ...createCar(p.x, p.z, p.heading), y: ground.height(p.x, p.z) };
     before = { ...car };
     chase.snap(car);
     pipeline.cut();
     tires.breakTrail();
   };
+  const putOnRoad = (x: number, z: number, heading: number) => place(ground.recover(x, z, heading));
   const recover = () => {
-    if (sinking === null) putOnRoad(car.x, car.z, car.heading);
+    if (sinking !== null || waiting) return;
+    if (!play.respawn) return putOnRoad(car.x, car.z, car.heading);
+    const p = play.respawn();
+    if (p) place(p);
   };
 
   // ---- 메뉴
+  const togglePanel = () => { if (!play.match) panel.toggle(); };
   const menu = new Menu(settings, {
     onGraphics: applyGraphics,
     onSound: () => {},
     onRecover: recover,
-    onTuning: () => panel.toggle(),
+    onTuning: togglePanel,
+    onGiveUp: () => ai.giveUp(),
     onMain: () => goTitle(),
   });
   input.onReset = recover;
-  input.onTogglePanel = () => panel.toggle();
+  input.onTogglePanel = togglePanel;
   input.onMenu = () => { if (play.drive) menu.toggle(); };
   input.onPick = (step) => play.pick?.(step);
   $('#view').addEventListener('pointerdown', () => {
@@ -165,12 +175,14 @@ function start(): void {
   let waiting = true;
   const seedBar = new SeedBar((text) => {
     const seed = seedFromText(text);
-    world.setSeed(seed);
-    ground = new WorldGround(seed);
+    world.setSeed(seed, play.match);
+    ground = new WorldGround(seed, play.match);
     obstacles = new Obstacles(ground.terrain, world.broken);
     sinking = null;
     fade.style.opacity = '0';
-    putOnRoad(ground.terrain.road.xAt(30), 30, 0);
+    const start = play.mapped?.(new Course(ground.terrain.road));
+    if (start) place(start);
+    else putOnRoad(ground.terrain.road.xAt(30), 30, 0);
     waiting = true;
     loading.classList.remove('off');
     menu.close();
@@ -181,30 +193,37 @@ function start(): void {
     startMode(mode);
     seedBar.showAddress(mode);
   });
-  const modes: Partial<Record<ModeId, Play>> = { free: new Free() };
+  const ai = new AiMatch({
+    onMap: (fresh) => (fresh ? seedBar.set(randomSeed()) : seedBar.again()),
+    onMain: () => goTitle(),
+    onSound: (shot) => sound?.play(shot, 1),
+  });
+  const modes: Partial<Record<ModeId, Play>> = { free: new Free(), ai };
   let play: Play = title;
-  const enter = (next: Play) => {
+  /** map 은 맵을 새로 까는 일. 없으면 지금 맵에서 이어 간다 */
+  const enter = (next: Play, map?: () => void) => {
     play.leave();
     play = next;
+    document.body.toggleAttribute('data-match', play.match);
+    map?.();
     play.enter();
-    // 카메라가 바뀌는 순간이라 이전 장면과 섞이지 않게 한다
-    chase.snap(car);
-    pipeline.cut();
   };
-  const startMode = (mode: ModeId) => enter(modes[mode]!);
+  const startMode = (mode: ModeId) => {
+    const next = modes[mode]!;
+    // 레이스 맵은 가드레일이 달라서 다시 깔아야 한다
+    enter(next, next.match ? () => seedBar.again() : undefined);
+  };
   /** 메인으로 돌아갈 때마다 새 맵을 깔아 둔다. Free 를 누르면 그 맵에서 바로 달린다 */
   const goTitle = () => {
     panel.hide();
     seedBar.showAddress(null);
-    seedBar.set(randomSeed());
-    enter(title);
+    enter(title, () => seedBar.set(randomSeed()));
   };
-  seedBar.set(firstSeed);
   if (route.screen === 'play') {
-    startMode(route.mode);
+    enter(modes[route.mode]!, () => seedBar.set(firstSeed));
     seedBar.showAddress(route.mode);
   } else {
-    title.enter();
+    enter(title, () => seedBar.set(firstSeed));
     seedBar.showAddress(null);
     if (route.soon) title.soon(route.soon);
   }
@@ -265,6 +284,7 @@ function start(): void {
   let fps = 60;
   let statTimer = 1;
   let sparkTimer = 0;
+  let staged = false;
   let last = performance.now();
 
   const frame = (now: number) => {
@@ -275,7 +295,8 @@ function start(): void {
     input.enabled = play.drive && !paused;
     const dt = paused ? 0 : real;
     const pressed = input.read(); // 멈춰 있어도 게임패드 Start 는 읽어야 한다
-    const keys = !play.drive || waiting || paused || sinking !== null ? IDLE : pressed;
+    const keys = play.control(!play.drive || waiting || paused || sinking !== null ? IDLE : pressed, car);
+    const tune = feel();
 
     const alpha = clock.advance(dt, (step) => {
       Object.assign(before, car);
@@ -283,14 +304,15 @@ function start(): void {
         sinkCar(car, step, Math.max(ground.height(car.x, car.z), -6));
         return;
       }
-      stepCar(car, keys, tuning, step, ground);
-      collide(car, obstacles.near(car.x, car.z), tuning).forEach(react);
+      stepCar(car, keys, tune, step, ground);
+      collide(car, obstacles.near(car.x, car.z), tune).forEach(react);
+      if (!waiting) play.step?.(step, car);
       if (car.y < -0.35) splash();
     });
     if (sinking !== null) {
       const was = sinking;
       sinking += dt;
-      if (was < SINK_MOVE && sinking >= SINK_MOVE) putOnRoad(car.x, car.z, car.heading);
+      if (was < SINK_MOVE && sinking >= SINK_MOVE) place(play.respawn?.() ?? ground.recover(car.x, car.z, car.heading));
       if (sinking >= SINK_END) sinking = null;
       const s = sinking ?? SINK_END;
       fade.style.opacity = String(s < SINK_MOVE ? smoothstep(SINK_FADE, SINK_MOVE - 0.05, s) : 1 - smoothstep(SINK_MOVE + 0.1, SINK_END, s));
@@ -306,12 +328,18 @@ function start(): void {
     const px = shown.x - origin.x;
     const pz = shown.z - origin.z;
     visual.root.position.set(px, shown.y, pz);
-    visual.update(shown, keys.brake > 0 || keys.handbrake, tuning, dt);
+    visual.update(shown, keys.brake > 0 || keys.handbrake, tune, dt);
     const speed = Math.hypot(shown.vx, shown.vz);
     const view: Frame = { px, y: shown.y, pz, speed, dt };
     play.update(view);
-    if (play.shoot) play.shoot(chase.camera, view);
-    else chase.update(shown, px, pz, tuning, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
+    const shot = play.shoot?.(chase.camera, view) ?? false;
+    if (shot !== staged) {
+      // 카메라가 바뀌는 순간이라 이전 장면과 섞이지 않게 한다
+      staged = shot;
+      chase.snap(car);
+      pipeline.cut();
+    }
+    if (!shot) chase.update(shown, px, pz, tune, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
     const room = ground.indoors(shown.x, shown.z, shown.y);
     indoor.uIndoor.value.set((room?.x ?? 0) - origin.x, room?.y ?? 0, (room?.z ?? 0) - origin.z, room?.dark ?? 0);
     for (const fx of [tires, burst]) fx.setViewport(renderer.domElement.height * auto.scale, chase.camera.fov);
@@ -333,15 +361,15 @@ function start(): void {
         loading.classList.add('off');
       }
     }
-    pipeline.render(world.scene, chase.camera, visual.root, dt, tuning.motionBlur);
+    pipeline.render(world.scene, chase.camera, visual.root, dt, tune.motionBlur);
     if (!waiting && !paused && auto.tick(raw)) pipeline.resize(effectiveQuality(settings), auto.scale);
 
     if (sound) {
       const quiet = paused || waiting;
-      sound.setVolumes({ master: quiet ? 0 : settings.volume, engine: play.drive ? settings.engine : 0, ambience: settings.ambience });
+      sound.setVolumes({ master: quiet ? 0 : settings.volume, engine: play.engine ? settings.engine : 0, ambience: settings.ambience });
       const look = chase.camera.matrixWorld.elements;
       sound.update({
-        speed, topSpeed: tuning.topSpeed, throttle: keys.throttle,
+        speed, topSpeed: tune.topSpeed, throttle: keys.throttle,
         slide: clamp((Math.abs(shown.slip) - 0.08) / 0.55, 0, 1) * clamp((speed - 3) / 8, 0, 1),
         paved: shown.paved, grounded: shown.grounded, scrape: shown.scrape,
         sea, seaPan: -look[0]!, // 바다는 -X 쪽. 카메라 오른쪽 방향과 비교한다

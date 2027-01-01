@@ -1,3 +1,4 @@
+import type { CarInput } from '../vehicle/physics';
 import type { Frame, Play } from './modes';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -6,7 +7,9 @@ const LEARNED = 500; // 이만큼 달리면 조작 안내를 지운다 (m)
 /** 상대도 끝도 없이 달리는 모드 */
 export class Free implements Play {
   readonly id = 'free';
+  readonly match = false;
   readonly drive = true;
+  readonly engine = true;
   private readonly help = $('#help');
   private readonly menuButton = $('#menu-open');
   private driven = 0;
@@ -23,6 +26,10 @@ export class Free implements Play {
   }
 
   leave(): void {}
+
+  control(keys: CarInput): CarInput {
+    return keys;
+  }
 
   update({ speed, dt }: Frame): void {
     this.driven += speed * dt;

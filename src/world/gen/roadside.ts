@@ -1,4 +1,5 @@
 import { hash, noise1 } from '../../core/random';
+import { finishZ } from './course';
 import { bankOf, type RoadSegment } from './road';
 import { depthIn } from './sites';
 import type { Terrain } from './terrain';
@@ -44,8 +45,9 @@ const stretch = (t: Terrain, z: number) => noise1(t.seed, z / 900, 81);
 
 export interface Pole { x: number; y: number; z: number; segment: RoadSegment; piece: number }
 
-/** 터널, 다리, 휴게소에는 길가 시설을 세우지 않는다 */
+/** 터널, 다리, 휴게소와 결승선 옆에는 길가 시설을 세우지 않는다 */
 function reserved(t: Terrain, z: number, margin: number): boolean {
+  if (t.walled && Math.abs(z - finishZ(t.road)) < margin) return true;
   const j = t.junction(z);
   return j !== null && depthIn(j, z) > -margin;
 }
@@ -94,7 +96,10 @@ export function fixturesAt(t: Terrain, r: RoadSegment, i: number): Fixture[] {
   const here = bend(i);
   const chevron = i % 5 === 0 && here !== 0;
   if (chevron) add(here > 0 ? 'chev_left' : 'chev_right', -here * SIGN_D, heading, 6); // 커브 바깥쪽
-  if (i % 9 === 0 && !(chevron && here < 0)) add('marker', MARKER_D, heading, 0);
+  if (i % 9 === 0 && !(chevron && here < 0)) {
+    // 레이스에서는 그 자리에 가드레일이 서니 뒤로 물린다
+    add('marker', MARKER_D + (t.walled ? 0.6 : 0), heading, 0);
+  }
   if (i % 9 === 4 && stretch(t, r.z[i]!) > 0.6) add('lamp', LAMP_D, heading, 1);
 
   // 커브 예고: 급커브가 시작되기 50m 쯤 앞, 달리는 쪽에서 오른편

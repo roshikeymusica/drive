@@ -18,13 +18,21 @@ export interface CarInput {
   handbrake: boolean;
 }
 
+export interface RailHit {
+  nx: number;
+  nz: number;
+  depth: number;
+  /** 밖으로 나가는 중이 아니어도 늘 밀어낸다 (다른 차에 밀려 들어간 경우) */
+  solid?: boolean;
+}
+
 /** 차가 딛는 땅. 좌표는 원점을 빼지 않은 게임 좌표 */
 export interface Ground {
   /** y 를 주면 그 높이에서 딛는 층을 고른다(다리 위와 아래, 터널 안과 산 위). 없으면 길 */
   height(x: number, z: number, y?: number): number;
   paved(x: number, z: number, y?: number): boolean;
   /** 가드레일, 난간, 터널 벽에 파고들었으면 밀어낼 방향(단위 벡터)과 깊이 */
-  rail(x: number, z: number, y?: number): { nx: number; nz: number; depth: number } | null;
+  rail(x: number, z: number, y?: number): RailHit | null;
 }
 export const FLAT: Ground = { height: () => 0, paved: () => true, rail: () => null };
 
@@ -199,10 +207,12 @@ function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
   c.scrape = Math.max(0, c.scrape - dt * 6);
   if (rail) {
     const into = -(c.vx * rail.nx + c.vz * rail.nz);
-    if (into > 0) {
-      c.scrape = Math.min(1, Math.max(c.scrape, 0.35 + into / 8) * clamp(Math.hypot(c.vx, c.vz) / 15, 0, 1));
+    if (into > 0 || rail.solid) {
       c.x += rail.nx * rail.depth;
       c.z += rail.nz * rail.depth;
+    }
+    if (into > 0) {
+      c.scrape = Math.min(1, Math.max(c.scrape, 0.35 + into / 8) * clamp(Math.hypot(c.vx, c.vz) / 15, 0, 1));
       // 박히지 않고 레일을 따라 미끄러진다
       c.vx += rail.nx * into * 1.15;
       c.vz += rail.nz * into * 1.15;
@@ -217,6 +227,7 @@ function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
   }
 
   const before = c.y;
+  const rising = Math.max(c.vy, 0);
   const h = ground.height(c.x, c.z, c.y);
   c.vy -= t.gravity * dt;
   c.y += c.vy * dt;
@@ -224,6 +235,8 @@ function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
   if (c.y <= h || (c.grounded && c.y - h < 0.06)) {
     c.y = h;
     c.vy = clamp((h - before) / dt, -40, 12);
+    // 레일에 밀려 옆으로 옮겨진 만큼의 높이 차이로 튀어 오르지 않게 한다
+    if (rail) c.vy = Math.min(c.vy, rising);
     c.grounded = true;
   } else {
     c.grounded = false;

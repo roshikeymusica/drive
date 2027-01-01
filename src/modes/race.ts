@@ -1,0 +1,127 @@
+import { RACE } from '../config/race';
+import type { CarInput, CarState } from '../vehicle/physics';
+import type { Course, Pose } from '../world/gen/course';
+import { LANE } from '../world/gen/width';
+
+export type Phase = 'ready' | 'countdown' | 'racing' | 'done';
+
+/** 순위를 정할 때 필요한 것 */
+export interface Progress {
+  /** 출발선에서 길을 따라 간 거리 */
+  dist: number;
+  /** 결승선을 통과한 기록. 아직이면 null */
+  finish: number | null;
+}
+
+/** 먼저 통과한 차가 앞이고, 아직 못 들어온 차끼리는 더 멀리 간 차가 앞이다 */
+export function ahead(a: Progress, b: Progress): boolean {
+  if (a.finish !== null || b.finish !== null) return (a.finish ?? Infinity) < (b.finish ?? Infinity);
+  return a.dist > b.dist;
+}
+
+export const rankOf = (me: Progress, all: readonly Progress[]): number => 1 + all.filter((o) => o !== me && ahead(o, me)).length;
+
+export function formatTime(t: number): string {
+  const c = Math.floor(t * 100 + 1e-6);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${Math.floor(c / 6000)}:${two(Math.floor(c / 100) % 60)}.${two(c % 100)}`;
+}
+
+/** 레이스에 나온 차 한 대의 진행과 복귀 패널티 */
+export class Racer implements Progress {
+  dist = 0;
+  finish: number | null = null;
+  /** 시동이 걸릴 때까지 남은 시간 */
+  stall = 0;
+
+  constructor(private readonly course: Course) {}
+
+  place(car: { x: number; z: number }): void {
+    this.dist = this.course.at(car.x, car.z);
+    this.finish = null;
+    this.stall = 0;
+  }
+
+  step(dt: number, time: number, car: { x: number; z: number }): void {
+    this.stall = Math.max(0, this.stall - dt);
+    const was = this.dist;
+    this.dist = this.course.at(car.x, car.z);
+    const { length } = this.course;
+    if (this.finish === null && this.dist >= length && was < length) {
+      // 계산 한 번 사이의 어디쯤에서 통과했는지까지 나눠 잰다
+      this.finish = time - dt * ((this.dist - length) / (this.dist - was));
+    }
+  }
+
+  /** 도로 위로 복귀할 자리. 시동이 꺼져 있는 동안에는 다시 할 수 없다(null) */
+  respawn(): Pose | null {
+    if (this.stall > 0) return null;
+    this.stall = RACE.stall;
+    // 복귀로 앞서 나갈 수 없게 조금 뒤에 놓는다
+    return this.course.spot(this.dist - 1, -LANE);
+  }
+}
+
+/** 한 판의 흐름: 준비 → 카운트다운 → 레이스 → 끝. 화면과 무관해서 그대로 테스트한다 */
+export class Race {
+  phase: Phase = 'ready';
+  /** 출발까지 남은 시간 */
+  left = 0;
+  /** 출발한 뒤 지난 시간 */
+  time = 0;
+  gaveUp = false;
+  readonly me: Racer;
+  readonly racers: Racer[];
+
+  constructor(readonly course: Course) {
+    this.me = new Racer(course);
+    this.racers = [this.me]; // AI 는 4단계에서 더한다
+  }
+
+  /** 내 출발 자리: 맨 뒷줄 가운데 */
+  get slot(): Pose {
+    return this.course.grid(RACE.columns * (RACE.rows - 1) + 1);
+  }
+
+  begin(car: { x: number; z: number }): void {
+    this.phase = 'countdown';
+    this.left = RACE.countdown;
+    this.time = 0;
+    this.gaveUp = false;
+    this.me.place(car);
+  }
+
+  step(dt: number, car: { x: number; z: number }): void {
+    if (this.phase === 'countdown') {
+      this.left -= dt;
+      if (this.left > 1e-9) return;
+      this.left = 0;
+      this.phase = 'racing';
+      return;
+    }
+    if (this.phase !== 'racing') return;
+    this.time += dt;
+    this.me.step(dt, this.time, car);
+    if (this.me.finish !== null) this.phase = 'done';
+  }
+
+  giveUp(): void {
+    if (this.phase !== 'racing' && this.phase !== 'countdown') return;
+    this.gaveUp = true;
+    this.phase = 'done';
+  }
+
+  /** 지금 낼 수 있는 입력만 남긴다 */
+  control(keys: CarInput, car: Pick<CarState, 'forwardSpeed'>): CarInput {
+    if (this.phase === 'racing' && this.me.stall === 0) return keys;
+    if (this.phase === 'done' && car.forwardSpeed > 3) return { throttle: 0, brake: 1, steer: keys.steer, handbrake: false };
+    return { throttle: 0, brake: 0, steer: this.phase === 'done' ? 0 : keys.steer, handbrake: true };
+  }
+
+  get rank(): number {
+    return rankOf(this.me, this.racers);
+  }
+  get remaining(): number {
+    return Math.max(0, this.course.length - this.me.dist);
+  }
+}

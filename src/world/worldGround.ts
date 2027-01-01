@@ -1,4 +1,4 @@
-import type { Ground } from '../vehicle/physics';
+import type { Ground, RailHit } from '../vehicle/physics';
 import { lerp } from '../core/math';
 import { CHUNK, LOD_CELLS } from './gen/chunk';
 import { SEGMENT, bankOf, type RoadHit } from './gen/road';
@@ -17,8 +17,8 @@ export class WorldGround implements Ground {
   readonly terrain: Terrain;
   private readonly corners = new Map<string, number>();
 
-  constructor(seed: number) {
-    this.terrain = new Terrain(seed);
+  constructor(seed: number, walled = false) {
+    this.terrain = new Terrain(seed, walled);
   }
 
   private corner(i: number, j: number): number {
@@ -108,7 +108,25 @@ export class WorldGround implements Ground {
     return this.terrain.road.nearest(x, z, PAVED_HALF) !== null || this.yard(x, z) !== null;
   }
 
-  rail(x: number, z: number, y?: number): { nx: number; nz: number; depth: number } | null {
+  /** 레이스 맵의 양쪽 벽. 높이를 보지 않고, 얼마나 깊이 들어갔든 길 쪽으로 밀어낸다 */
+  private wall(x: number, z: number): RailHit | null {
+    const road = this.terrain.road;
+    const h = road.nearest(x, z, 60) ?? road.nearest(road.xAt(z), z, 5)!;
+    const j = this.terrain.junction(z);
+    let limit = RAIL_D;
+    if (j && j.kind !== 'rest') {
+      // 가드레일에서 벽이나 난간으로 서서히 좁아져 모서리에 걸리지 않는다
+      limit = Math.min(limit, (j.kind === 'tunnel' ? TUNNEL_WALL : BRIDGE_WALL) + Math.max(0, -depthIn(j, z)) * 0.3);
+    }
+    const d = (x - h.x) * Math.cos(h.heading) - (z - h.z) * Math.sin(h.heading);
+    const depth = Math.abs(d) - limit + CAR_HALF;
+    if (depth <= 0) return null;
+    const side = Math.sign(d);
+    return { nx: -side * Math.cos(h.heading), nz: side * Math.sin(h.heading), depth, solid: true };
+  }
+
+  rail(x: number, z: number, y?: number): RailHit | null {
+    if (this.terrain.walled) return this.wall(x, z);
     const over = this.deck(x, z, y);
     if (over) {
       // 들머리에서는 벽이 밖에서부터 서서히 좁아져 모서리에 걸리지 않는다

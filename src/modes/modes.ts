@@ -1,4 +1,6 @@
 import type * as THREE from 'three';
+import type { CarInput, CarState } from '../vehicle/physics';
+import type { Course, Pose } from '../world/gen/course';
 
 export type ModeId = 'free' | 'ai' | 'duel';
 
@@ -6,16 +8,22 @@ export interface ModeInfo {
   id: ModeId;
   name: string;
   about: string;
-  /** false 면 메인 화면에서 "준비 중"으로 막는다 */
+  /** false 면 메인 화면에서 막는다 */
   ready: boolean;
+  tag?: string;
 }
+
+// AI Match 는 아직 만드는 중이라, 내 컴퓨터에서 npm run dev 로 열었을 때만 들어갈 수 있다
+const DEV = import.meta.env.DEV;
 
 /** 메인 화면에 나오는 순서 */
 export const MODES: readonly ModeInfo[] = [
   { id: 'free', name: 'Free', about: '노을 지는 길을 마음껏 달려요', ready: true },
-  { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: false },
-  { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: false },
+  { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: DEV, tag: DEV ? '만드는 중' : '준비 중' },
+  { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: false, tag: '준비 중' },
 ];
+
+export const IDLE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
 /** 한 프레임 동안 모드가 알아야 하는 것. px, pz 는 원점을 뺀 화면용 좌표 */
 export interface Frame {
@@ -32,13 +40,25 @@ export interface Frame {
  */
 export interface Play {
   readonly id: ModeId | 'title';
-  /** 차를 몰 수 있는지. 아니면 메뉴도 열리지 않고 엔진 소리도 나지 않는다 */
+  /** 레이스 규칙: 길 양쪽이 가드레일로 막힌 맵을 쓰고, 조작감은 기본값으로 고정한다 */
+  readonly match: boolean;
+  /** 지금 차를 몰 수 있는지. 아니면 메뉴도 열리지 않는다 */
   readonly drive: boolean;
+  /** 엔진 소리가 나는지 */
+  readonly engine: boolean;
   enter(): void;
   leave(): void;
+  /** 새 맵이 깔렸을 때. 차를 놓을 자리를 돌려주면 거기서 시작한다 */
+  mapped?(course: Course): Pose;
+  /** 누른 키 가운데 지금 쓸 수 있는 것만 남긴다 */
+  control(keys: CarInput, car: CarState): CarInput;
+  /** 물리 계산 한 번(1/120초)마다. 맵을 불러오는 동안에는 부르지 않는다 */
+  step?(dt: number, car: CarState): void;
+  /** 도로로 복귀할 자리. null 이면 지금은 할 수 없다 */
+  respawn?(): Pose | null;
   update(f: Frame): void;
-  /** 있으면 차를 따라가는 카메라 대신 이것이 카메라를 놓는다 */
-  shoot?(camera: THREE.PerspectiveCamera, f: Frame): void;
+  /** 카메라를 직접 놓았으면 true. 아니면 차를 따라가는 카메라를 쓴다 */
+  shoot?(camera: THREE.PerspectiveCamera, f: Frame): boolean;
   /** 게임패드로 고르기: 위, 아래, 결정 */
   pick?(step: -1 | 1 | 'ok'): void;
 }

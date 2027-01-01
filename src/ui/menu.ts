@@ -8,6 +8,7 @@ interface Handlers {
   onSound: () => void;
   onRecover: () => void;
   onTuning: () => void;
+  onGiveUp: () => void;
   onMain: () => void;
 }
 
@@ -24,7 +25,11 @@ export class Menu {
     this.dialog.addEventListener('click', (e) => {
       if (e.target === this.dialog) close(); // 바깥을 누르면 닫기
     });
-    this.dialog.addEventListener('close', () => (document.activeElement as HTMLElement | null)?.blur());
+    this.dialog.addEventListener('close', () => {
+      // 닫으면서 준비 화면이나 결과 화면이 떴으면 거기 준 포커스는 둔다
+      const at = document.activeElement as HTMLElement | null;
+      if (!at?.closest('.picks')) at?.blur();
+    });
 
     const preset = $<HTMLSelectElement>('#set-quality');
     preset.replaceChildren(...Object.entries(QUALITY).map(([value, q]) => new Option(q.label, value)));
@@ -41,6 +46,7 @@ export class Menu {
       const bar = $<HTMLInputElement>(`#set-${key}`);
       bar.addEventListener('input', () => { settings[key] = Number(bar.value) / 100; this.changed('sound'); });
     }
+    $('#menu-giveup').addEventListener('click', () => { close(); on.onGiveUp(); });
     // 닫힌 뒤에 부른다. 먼저 부르면 메인 화면 버튼에 준 포커스를 위의 blur 가 지운다
     $('#menu-main').addEventListener('click', () => {
       this.dialog.addEventListener('close', () => on.onMain(), { once: true });

@@ -58,6 +58,7 @@ export class ChunkManager {
   private readonly roadTunnel = roadMaterial(true);
   private readonly indices = LOD_CELLS.map((_, i) => new THREE.BufferAttribute(groundIndex(i), 1));
   private local: Terrain | null = null; // 일꾼을 못 쓸 때
+  private walled = false;
   private epoch = 0;
   private ox = 0;
   private oz = 0;
@@ -88,8 +89,9 @@ export class ChunkManager {
     this.workers.push(slot);
   }
 
-  setSeed(seed: number): void {
+  setSeed(seed: number, walled: boolean): void {
     this.seed = seed;
+    this.walled = walled;
     this.epoch++;
     this.pending.clear();
     this.ready.length = 0;
@@ -168,9 +170,9 @@ export class ChunkManager {
     const slot = this.workers.reduce<(typeof this.workers)[number] | null>((a, b) => (!a || b.busy < a.busy ? b : a), null);
     if (slot) {
       slot.busy++;
-      slot.worker.postMessage({ epoch: this.epoch, seed: this.seed, cx, cz, lod } satisfies ChunkRequest);
+      slot.worker.postMessage({ epoch: this.epoch, seed: this.seed, walled: this.walled, cx, cz, lod } satisfies ChunkRequest);
     } else {
-      this.local ??= new Terrain(this.seed);
+      this.local ??= new Terrain(this.seed, this.walled);
       this.ready.push(generateChunk(this.local, cx, cz, lod));
     }
   }

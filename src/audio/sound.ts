@@ -20,7 +20,7 @@ export interface SoundState {
 
 export interface Volumes { master: number; engine: number; ambience: number }
 
-export type Shot = 'crack' | 'thud' | 'splash';
+export type Shot = 'crack' | 'thud' | 'splash' | 'tick' | 'go' | 'starter';
 
 export class Sound {
   private readonly gearbox = new Gearbox();
@@ -154,6 +154,19 @@ export class Sound {
       this.tone(t, 110, 38, k * 0.9, 0.28);
       this.hit(t, 'lowpass', 700, 0.7, k * 0.9, 0.16);
       this.hit(t, 'bandpass', 2300, 3, k * 0.35, 0.22);
+    } else if (shot === 'tick') {
+      this.tone(t, 620, 600, k * 0.35, 0.16);
+    } else if (shot === 'go') {
+      this.tone(t, 1240, 1200, k * 0.4, 0.5);
+      this.tone(t, 620, 600, k * 0.25, 0.5);
+    } else if (shot === 'starter') {
+      // 시동 모터가 도는 소리, 끝에 엔진이 붙는 소리
+      for (let i = 0; i < 9; i++) {
+        this.hit(t + 0.1 + i * 0.125, 'bandpass', 520 + (i % 2) * 90, 2.5, k * 0.5, 0.09);
+        this.tone(t + 0.1 + i * 0.125, 105, 78, k * 0.3, 0.09);
+      }
+      this.tone(t + 1.3, 60, 150, k * 0.6, 0.3);
+      this.hit(t + 1.3, 'lowpass', 600, 0.7, k * 0.5, 0.3);
     } else {
       this.hit(t, 'lowpass', 1500, 0.4, k * 1.1, 0.9);
       this.hit(t + 0.1, 'bandpass', 3200, 0.5, k * 0.3, 1.1);

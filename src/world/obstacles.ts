@@ -64,6 +64,8 @@ export class Obstacles {
   constructor(private readonly terrain: Terrain, private readonly broken: Broken) {}
 
   near(x: number, z: number): Obstacle[] {
+    // 레이스 맵에서는 모두 가드레일 바깥이다. 레일 너머로 나간 차 모서리가 걸리지 않게 한다
+    if (this.terrain.walled) return [];
     const out: Obstacle[] = [];
     const keep = (o: Obstacle) => {
       if (!this.broken.has(o.cx, o.cz, o.code)) out.push(o);

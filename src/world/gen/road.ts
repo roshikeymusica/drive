@@ -144,7 +144,7 @@ export class Road {
   private readonly rails = new Map<number, Uint8Array>();
   private readonly lifts = new Map<number, number>();
 
-  constructor(readonly seed: number) {}
+  constructor(readonly seed: number, readonly walled = false) {}
 
   /** 길의 높이. z 만으로 정해진다 */
   elevation(z: number): number {
@@ -303,8 +303,17 @@ export class Road {
     };
   }
 
-  /** 이 조각의 바다 쪽에 가드레일이 있는지 */
-  hasRail(seg: RoadSegment, piece: number): boolean {
+  /** 이 조각의 바다 쪽(side -1)이나 언덕 쪽(1)에 가드레일이 있는지 */
+  hasRail(seg: RoadSegment, piece: number, side: 1 | -1 = -1): boolean {
+    if (this.walled) {
+      // 벽과 난간이 시작되는 곳까지 겹쳐 세워 틈을 남기지 않는다
+      const inside = (z: number) => {
+        const j = junctionNear(this.seed, z);
+        return j !== null && j.kind !== 'rest' && depthIn(j, z) > 0;
+      };
+      return !(inside(seg.z[piece]!) && inside(seg.z[piece + 1]!));
+    }
+    if (side > 0) return false;
     if (piece < 0) return this.hasRail(this.segment(seg.index - 1), this.segment(seg.index - 1).count - 2);
     if (piece > seg.count - 2) return this.hasRail(this.segment(seg.index + 1), 0);
     // 터널과 다리에는 벽과 난간이 있고, 휴게소는 드나들 수 있게 비운다

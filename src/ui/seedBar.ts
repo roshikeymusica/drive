@@ -48,6 +48,11 @@ export class SeedBar {
     });
   }
 
+  /** 같은 맵을 처음 상태로 다시 깐다 */
+  again(): void {
+    this.set(this.seed);
+  }
+
   set(seed: string): void {
     this.seed = this.input.value = seed.slice(0, MAX_SEED);
     if (this.mode) this.showAddress(this.mode);

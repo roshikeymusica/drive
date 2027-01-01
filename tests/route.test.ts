@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addressOf, readRoute } from '../src/modes/route';
 
 describe('주소로 여는 화면', () => {
@@ -11,8 +11,15 @@ describe('주소로 여는 화면', () => {
     expect(readRoute(`?seed=${'a'.repeat(99)}`)).toMatchObject({ seed: 'a'.repeat(40) });
     expect(readRoute('?mode=toString&seed=abc')).toMatchObject({ mode: 'free', seed: 'abc' });
   });
+  it('만드는 중인 AI Match 는 배포판에서 막힌다', async () => {
+    expect(readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'play', mode: 'ai', seed: 'abc' });
+    vi.stubEnv('DEV', false);
+    vi.resetModules();
+    const built = await import('../src/modes/route');
+    vi.unstubAllEnvs();
+    expect(built.readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'title', soon: 'ai' });
+  });
   it('아직 없는 모드의 주소는 메인 화면에서 준비 중이라고 알린다', () => {
-    expect(readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'title', soon: 'ai' });
     expect(readRoute('?mode=duel&room=x')).toEqual({ screen: 'title', soon: 'duel' });
   });
 });

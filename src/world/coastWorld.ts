@@ -7,6 +7,8 @@ import { GrassField } from './grass';
 import { setLeafSmoothing, setOrigin, setRoadTextures, setSlopeTextures, setSlopeDetail } from './materials';
 import { Broken } from './obstacles';
 import { createProps, natureProps, roadsideProps } from './props';
+import { Terrain } from './gen/terrain';
+import { RaceLines } from './raceLines';
 import { Structures } from './structures';
 import { Wreckage } from './wreckage';
 import { Sea } from './sea';
@@ -20,6 +22,7 @@ export class CoastWorld {
   readonly structures: Structures;
   readonly broken = new Broken();
   readonly wreckage: Wreckage;
+  readonly lines = new RaceLines();
   private readonly sun = new THREE.DirectionalLight();
   private readonly sky = new Sky();
   private readonly sea = new Sea();
@@ -49,7 +52,7 @@ export class CoastWorld {
     this.wreckage = new Wreckage(props);
     this.grass = new GrassField(seed);
     this.structures = new Structures(seed);
-    this.scene.add(this.structures.root, this.chunks.root, this.chunks.scatter.root, this.grass.root, this.wreckage.group);
+    this.scene.add(this.structures.root, this.chunks.root, this.chunks.scatter.root, this.grass.root, this.wreckage.group, this.lines.root);
   }
 
   /** 도로 시설과 포장을 진짜 모델로 바꾼다 */
@@ -94,10 +97,12 @@ export class CoastWorld {
     this.grass.setQuality(q.grassRange, q.grassAmount);
   }
 
-  setSeed(seed: number): void {
+  /** walled 면 레이스용 맵: 양쪽 가드레일과 출발선, 결승선이 있다 */
+  setSeed(seed: number, walled = false): void {
     this.broken.clear();
     this.wreckage.clear();
-    this.chunks.setSeed(seed);
+    this.chunks.setSeed(seed, walled);
+    this.lines.set(walled ? new Terrain(seed, true) : null);
     this.grass.setSeed(seed);
     this.structures.setSeed(seed);
   }
@@ -107,6 +112,7 @@ export class CoastWorld {
     this.chunks.setOrigin(x, z);
     this.grass.setOrigin(x, z);
     this.wreckage.setOrigin(x, z);
+    this.lines.setOrigin(x, z);
   }
 
   /** lx, lz 는 원점을 뺀 차 위치 */

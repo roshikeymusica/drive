@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { defaultTuning } from '../src/config/tuning';
 import { collide } from '../src/vehicle/collision';
 import { createCar } from '../src/vehicle/physics';
+import { CHUNK, generateChunk } from '../src/world/gen/chunk';
 import { SEGMENT, bankOf } from '../src/world/gen/road';
 import { depthIn, junctionAt } from '../src/world/gen/sites';
 import { BRIDGE_WALL, LANE_WIDTH, PAVED_HALF, RAIL_D, TUNNEL_WALL } from '../src/world/gen/width';
@@ -76,4 +77,26 @@ it('여섯 차로 어디로 가도 터널, 다리, 휴게소에서 벽이나 기
       }
     }
   }
+});
+
+it('터널 앞뒤의 기운 길가에서 땅이 지워지지 않는다', () => {
+  let banked = 0;
+  for (const seed of SEEDS) {
+    const { terrain: t } = new WorldGround(seed);
+    const j = [1, 2, 3].map((k) => junctionAt(seed, k)!).find((q) => q.kind === 'tunnel')!;
+    for (const cz of [Math.floor((j.z - j.half) / CHUNK), Math.floor((j.z + j.half) / CHUNK)]) {
+      const mid = Math.floor(t.road.xAt((cz + 0.5) * CHUNK) / CHUNK);
+      for (const cx of [mid - 1, mid, mid + 1]) {
+        const { positions, bore } = generateChunk(t, cx, cz, 0).ground!;
+        if (!bore) continue;
+        for (let v = 0; v < 65 * 65; v++) {
+          const z = cz * CHUNK + positions[v * 3 + 2]!;
+          if (depthIn(j, z) > -8 || Math.abs(bore[v * 2]!) > 14) continue;
+          if (Math.abs(bankOf(t.road.nearest(cx * CHUNK + positions[v * 3]!, z, 20)!.curvature)) > 0.03) banked++;
+          expect(bore[v * 2 + 1], `시드 ${seed} z${z}`).toBeLessThan(-0.05);
+        }
+      }
+    }
+  }
+  expect(banked).toBeGreaterThan(100);
 });
