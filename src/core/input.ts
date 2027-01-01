@@ -13,9 +13,12 @@ export class Input {
   private readonly keys = new Set<string>();
   private padReset = false;
   private padMenu = false;
+  private padPick: -1 | 1 | 'ok' | null = null;
   /** 메뉴가 열려 있으면 운전 키를 받지 않는다 */
   enabled = true;
   onMenu: () => void = () => {};
+  /** 게임패드로 버튼 고르기: 위, 아래, 결정 */
+  onPick: (step: -1 | 1 | 'ok') => void = () => {};
   onReset: () => void = () => {};
   onTogglePanel: () => void = () => {};
 
@@ -64,6 +67,12 @@ export class Input {
       const reset = !!pad.buttons[3]?.pressed; // Y
       if (reset && !this.padReset && this.enabled) this.onReset();
       this.padReset = reset;
+      const tilt = pad.axes[1] ?? 0;
+      const pick = pad.buttons[0]?.pressed || menu ? 'ok'
+        : pad.buttons[12]?.pressed || tilt < -0.6 ? -1
+        : pad.buttons[13]?.pressed || tilt > 0.6 ? 1 : null;
+      if (pick && pick !== this.padPick) this.onPick(pick);
+      this.padPick = pick;
     }
     return { throttle, brake, steer, handbrake };
   }

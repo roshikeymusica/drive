@@ -8,6 +8,7 @@ interface Handlers {
   onSound: () => void;
   onRecover: () => void;
   onTuning: () => void;
+  onMain: () => void;
 }
 
 /** Esc 메뉴. 열려 있는 동안 차는 멈춰 있고 바다와 풀만 움직인다. */
@@ -40,6 +41,11 @@ export class Menu {
       const bar = $<HTMLInputElement>(`#set-${key}`);
       bar.addEventListener('input', () => { settings[key] = Number(bar.value) / 100; this.changed('sound'); });
     }
+    // 닫힌 뒤에 부른다. 먼저 부르면 메인 화면 버튼에 준 포커스를 위의 blur 가 지운다
+    $('#menu-main').addEventListener('click', () => {
+      this.dialog.addEventListener('close', () => on.onMain(), { once: true });
+      close();
+    });
     this.refresh();
   }
 

@@ -70,6 +70,10 @@ export class DebugPanel {
     this.gui.hide();
   }
 
+  hide(): void {
+    this.gui.hide();
+  }
+
   toggle(): void {
     this.gui.show(this.gui._hidden);
   }

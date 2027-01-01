@@ -1,5 +1,5 @@
-/** 시드 입력, 랜덤 시드, 링크 복사. 주소의 ?seed= 값과 항상 같게 유지한다. */
-const MAX = 40;
+import type { ModeId } from '../modes/modes';
+import { MAX_SEED, addressOf } from '../modes/route';
 
 export function randomSeed(): string {
   // 시드를 고르는 것만은 진짜 무작위여야 한다. 맵 생성에는 쓰이지 않는다
@@ -7,23 +7,20 @@ export function randomSeed(): string {
   return [...crypto.getRandomValues(new Uint32Array(6))].map((n) => letters[n % letters.length]).join('');
 }
 
-export function seedFromUrl(): string | null {
-  return new URLSearchParams(location.search).get('seed')?.trim().slice(0, MAX) || null;
-}
-
-function shareLink(seed: string): string {
+function shareLink(mode: ModeId, seed: string): string {
   // 확인용 한 파일짜리로 볼 때는 정식 주소로 링크를 만든다
   const url = new URL(import.meta.env.MODE === 'preview' ? 'https://roshikey.com/drive/' : location.href);
   url.search = '';
   url.hash = '';
-  url.searchParams.set('seed', seed);
-  return url.href;
+  return addressOf(url.href, { mode, seed });
 }
 
+/** 시드 입력, 랜덤 시드, 링크 복사. 달리는 동안에는 주소도 지금 모드와 시드에 맞춘다. */
 export class SeedBar {
   private readonly input = document.querySelector<HTMLInputElement>('#seed-input')!;
   private readonly copy = document.querySelector<HTMLButtonElement>('#seed-copy')!;
   private seed = '';
+  private mode: ModeId | null = null;
 
   constructor(private readonly onChange: (seed: string) => void) {
     document.querySelector('#seed')!.addEventListener('submit', (e) => {
@@ -42,7 +39,7 @@ export class SeedBar {
       this.copy.blur();
       let text = '복사했어요';
       try {
-        await navigator.clipboard.writeText(shareLink(this.seed));
+        await navigator.clipboard.writeText(shareLink(this.mode ?? 'free', this.seed));
       } catch {
         text = '복사가 막혀 있어요';
       }
@@ -52,12 +49,16 @@ export class SeedBar {
   }
 
   set(seed: string): void {
-    this.seed = this.input.value = seed.slice(0, MAX);
-    try {
-      const url = new URL(location.href);
-      url.searchParams.set('seed', this.seed);
-      history.replaceState(null, '', url);
-    } catch { /* 주소를 못 바꾸는 곳에서도 게임은 된다 */ }
+    this.seed = this.input.value = seed.slice(0, MAX_SEED);
+    if (this.mode) this.showAddress(this.mode);
     this.onChange(this.seed);
+  }
+
+  /** 주소를 지금 화면에 맞춘다. 메인 화면(null)에서는 시드를 적지 않아 새로고침해도 메인에 남는다 */
+  showAddress(mode: ModeId | null): void {
+    this.mode = mode;
+    try {
+      history.replaceState(null, '', addressOf(location.href, mode && { mode, seed: this.seed }));
+    } catch { /* 주소를 못 바꾸는 곳에서도 게임은 된다 */ }
   }
 }

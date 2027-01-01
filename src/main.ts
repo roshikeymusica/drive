@@ -7,12 +7,16 @@ import { RenderOrigin } from './core/origin';
 import { seedFromText } from './core/random';
 import { Burst } from './fx/burst';
 import { TireFx } from './fx/tireFx';
+import { Free } from './modes/free';
+import type { Frame, ModeId, Play } from './modes/modes';
+import { readRoute } from './modes/route';
+import { Title } from './modes/title';
 import { ModelLoader } from './render/modelLoader';
 import { Pipeline } from './render/pipeline';
 import { AutoResolution, guessQuality } from './render/quality';
 import { DebugPanel, loadTuning } from './ui/debugPanel';
 import { Menu } from './ui/menu';
-import { SeedBar, randomSeed, seedFromUrl } from './ui/seedBar';
+import { SeedBar, randomSeed } from './ui/seedBar';
 import { effectiveQuality, loadSettings } from './ui/settings';
 import { CarVisual, createPlaceholderCar } from './vehicle/carModel';
 import { ChaseCamera } from './vehicle/chaseCamera';
@@ -42,7 +46,8 @@ function start(): void {
   const input = new Input();
   const clock = new FixedStep();
   const origin = new RenderOrigin();
-  const firstSeed = seedFromUrl() ?? randomSeed();
+  const route = readRoute(location.search);
+  const firstSeed = (route.screen === 'play' && route.seed) || randomSeed();
   const world = new CoastWorld(renderer, seedFromText(firstSeed));
   let ground = new WorldGround(seedFromText(firstSeed));
   let obstacles = new Obstacles(ground.terrain, world.broken);
@@ -137,17 +142,16 @@ function start(): void {
     onSound: () => {},
     onRecover: recover,
     onTuning: () => panel.toggle(),
+    onMain: () => goTitle(),
   });
   input.onReset = recover;
   input.onTogglePanel = () => panel.toggle();
-  input.onMenu = () => menu.toggle();
+  input.onMenu = () => { if (play.drive) menu.toggle(); };
+  input.onPick = (step) => play.pick?.(step);
   $('#view').addEventListener('pointerdown', () => {
     (document.activeElement as HTMLElement | null)?.blur();
     window.focus();
   });
-  const menuButton = $('#menu-open');
-  let mouseIdle = 0;
-  addEventListener('pointermove', () => { mouseIdle = 0; });
   const focusHint = $('#focus');
   const showFocus = () => { focusHint.hidden = document.hasFocus(); };
   addEventListener('focus', showFocus);
@@ -165,12 +169,45 @@ function start(): void {
     ground = new WorldGround(seed);
     obstacles = new Obstacles(ground.terrain, world.broken);
     sinking = null;
+    fade.style.opacity = '0';
     putOnRoad(ground.terrain.road.xAt(30), 30, 0);
     waiting = true;
     loading.classList.remove('off');
     menu.close();
   });
+
+  // ---- 메인 화면과 모드. 둘 다 아래의 같은 루프로 돌아간다
+  const title = new Title((mode) => {
+    startMode(mode);
+    seedBar.showAddress(mode);
+  });
+  const modes: Partial<Record<ModeId, Play>> = { free: new Free() };
+  let play: Play = title;
+  const enter = (next: Play) => {
+    play.leave();
+    play = next;
+    play.enter();
+    // 카메라가 바뀌는 순간이라 이전 장면과 섞이지 않게 한다
+    chase.snap(car);
+    pipeline.cut();
+  };
+  const startMode = (mode: ModeId) => enter(modes[mode]!);
+  /** 메인으로 돌아갈 때마다 새 맵을 깔아 둔다. Free 를 누르면 그 맵에서 바로 달린다 */
+  const goTitle = () => {
+    panel.hide();
+    seedBar.showAddress(null);
+    seedBar.set(randomSeed());
+    enter(title);
+  };
   seedBar.set(firstSeed);
+  if (route.screen === 'play') {
+    startMode(route.mode);
+    seedBar.showAddress(route.mode);
+  } else {
+    title.enter();
+    seedBar.showAddress(null);
+    if (route.soon) title.soon(route.soon);
+  }
 
   const floor = (x: number, z: number) => ground.height(x + origin.x, z + origin.z, car.y);
   /** 카메라는 터널 벽을 뚫고 나가지 않는다 */
@@ -225,8 +262,6 @@ function start(): void {
   };
 
   const speedText = $('#speed b');
-  const help = $('#help');
-  let driven = 0;
   let fps = 60;
   let statTimer = 1;
   let sparkTimer = 0;
@@ -237,10 +272,10 @@ function start(): void {
     const real = Math.min(raw, 0.1);
     last = now;
     const paused = menu.isOpen;
-    input.enabled = !paused;
+    input.enabled = play.drive && !paused;
     const dt = paused ? 0 : real;
     const pressed = input.read(); // 멈춰 있어도 게임패드 Start 는 읽어야 한다
-    const keys = waiting || paused || sinking !== null ? IDLE : pressed;
+    const keys = !play.drive || waiting || paused || sinking !== null ? IDLE : pressed;
 
     const alpha = clock.advance(dt, (step) => {
       Object.assign(before, car);
@@ -272,7 +307,11 @@ function start(): void {
     const pz = shown.z - origin.z;
     visual.root.position.set(px, shown.y, pz);
     visual.update(shown, keys.brake > 0 || keys.handbrake, tuning, dt);
-    chase.update(shown, px, pz, tuning, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
+    const speed = Math.hypot(shown.vx, shown.vz);
+    const view: Frame = { px, y: shown.y, pz, speed, dt };
+    play.update(view);
+    if (play.shoot) play.shoot(chase.camera, view);
+    else chase.update(shown, px, pz, tuning, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
     const room = ground.indoors(shown.x, shown.z, shown.y);
     indoor.uIndoor.value.set((room?.x ?? 0) - origin.x, room?.y ?? 0, (room?.z ?? 0) - origin.z, room?.dark ?? 0);
     for (const fx of [tires, burst]) fx.setViewport(renderer.domElement.height * auto.scale, chase.camera.fov);
@@ -297,10 +336,9 @@ function start(): void {
     pipeline.render(world.scene, chase.camera, visual.root, dt, tuning.motionBlur);
     if (!waiting && !paused && auto.tick(raw)) pipeline.resize(effectiveQuality(settings), auto.scale);
 
-    const speed = Math.hypot(shown.vx, shown.vz);
     if (sound) {
       const quiet = paused || waiting;
-      sound.setVolumes({ master: quiet ? 0 : settings.volume, engine: settings.engine, ambience: settings.ambience });
+      sound.setVolumes({ master: quiet ? 0 : settings.volume, engine: play.drive ? settings.engine : 0, ambience: settings.ambience });
       const look = chase.camera.matrixWorld.elements;
       sound.update({
         speed, topSpeed: tuning.topSpeed, throttle: keys.throttle,
@@ -312,10 +350,6 @@ function start(): void {
     }
 
     speedText.textContent = String(Math.round(speed * 3.6));
-    driven += speed * dt;
-    if (driven > 500) help.classList.add('off');
-    mouseIdle += dt;
-    menuButton.classList.toggle('off', mouseIdle > 2.5 && driven > 500);
     if (real > 0) fps += (1 / real - fps) * 0.05;
     if ((statTimer += real) > 0.25) {
       statTimer = 0;
@@ -334,6 +368,7 @@ function start(): void {
       __drive: {
         renderer, origin, world, pipeline, chase, visual, auto, settings, applyGraphics, putOnRoad, Sound,
         get car() { return car; },
+        get play() { return play; },
         set: (v: object) => { Object.assign(car, v); before = { ...car }; },
         get ground() { return ground; },
         get obstacles() { return obstacles; },
