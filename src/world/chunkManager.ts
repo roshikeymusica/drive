@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import ChunkWorker from './chunkWorker?worker&inline';
 import type { ChunkRequest } from './chunkWorker';
-import { CHUNK, LOD_CELLS, PROPS, generateChunk, groundIndex, type ChunkData } from './gen/chunk';
+import { CHUNK, LOD_CELLS, PLANT_CELL_SIZE, PROPS, generateChunk, groundIndex, type ChunkData, type PropKind } from './gen/chunk';
 import { Terrain } from './gen/terrain';
 import { groundMaterial, roadMaterial } from './materials';
-import { createProps } from './props';
+import type { Broken } from './obstacles';
+import type { PropModel } from './props';
 
 export const VIEW = 1900; // 이 거리까지 만든다
 const LOD_RANGE = [380, 820, 1350] as const;
@@ -26,7 +27,6 @@ export class ChunkManager {
   private readonly pending = new Map<string, number>(); // 청크 → 만들고 있는 lod
   private readonly workers: { worker: Worker; busy: number }[] = [];
   private readonly ready: ChunkData[] = [];
-  private readonly props = createProps();
   private readonly ground = groundMaterial();
   private readonly road = roadMaterial();
   private readonly indices = LOD_CELLS.map((_, i) => new THREE.BufferAttribute(groundIndex(i), 1));
@@ -35,7 +35,7 @@ export class ChunkManager {
   private ox = 0;
   private oz = 0;
 
-  constructor(private seed: number) {
+  constructor(private seed: number, private readonly props: Record<PropKind, PropModel>, private readonly broken: Broken) {
     const count = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
     try {
       for (let i = 0; i < count; i++) this.addWorker();
@@ -180,6 +180,10 @@ export class ChunkManager {
       mesh.count = list.matrices.length / 16;
       mesh.castShadow = data.lod === 0;
       mesh.receiveShadow = data.lod === 0;
+      if (list.cells.length) {
+        mesh.userData.cells = list.cells;
+        for (const [gx, gz] of this.broken.inChunk(data.cx, data.cz)) this.erase(mesh, data.cx, data.cz, gx, gz);
+      }
       group.add(mesh);
     }
     const empty = group.children.length === 0;
@@ -187,6 +191,24 @@ export class ChunkManager {
     if (empty) return;
     this.place(group, key);
     this.root.add(group);
+  }
+
+  /** 부러진 나무를 숲에서 지운다 (그루터기와 쓰러지는 나무는 wreckage 가 그린다) */
+  hide(gx: number, gz: number): void {
+    const n = CHUNK / PLANT_CELL_SIZE;
+    const cx = Math.floor(gx / n);
+    const cz = Math.floor(gz / n);
+    const group = this.loaded.get(keyOf(cx, cz))?.group;
+    for (const o of group?.children ?? []) if (o instanceof THREE.InstancedMesh) this.erase(o, cx, cz, gx, gz);
+  }
+
+  private erase(mesh: THREE.InstancedMesh, cx: number, cz: number, gx: number, gz: number): void {
+    const n = CHUNK / PLANT_CELL_SIZE;
+    const cells = mesh.userData.cells as Uint16Array | undefined;
+    const i = cells?.indexOf((gz - cz * n) * n + gx - cx * n) ?? -1;
+    if (i < 0) return;
+    (mesh.instanceMatrix.array as Float32Array).fill(0, i * 16, i * 16 + 15); // 크기를 0으로
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   private unload(key: string): void {

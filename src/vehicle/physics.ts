@@ -54,6 +54,8 @@ export interface CarState {
   /** 차체 기울기 연출용 가속도 */
   accelForward: number;
   accelLeft: number;
+  /** 가드레일을 긁는 세기 0..1 (소리와 불꽃용) */
+  scrape: number;
   /** 바퀴가 굴러간 각도 */
   wheelSpin: number;
 }
@@ -67,7 +69,7 @@ export function createCar(x = 0, z = 0, heading = 0): CarState {
     y: 0, vy: 0, grounded: true, paved: true, gradX: 0, gradZ: 0,
     vx: 0, vz: 0, yawRate: 0, steer: 0,
     drifting: false, driftTime: 0, driftAmount: 0, slip: 0,
-    forwardSpeed: 0, accelForward: 0, accelLeft: 0, wheelSpin: 0,
+    forwardSpeed: 0, accelForward: 0, accelLeft: 0, scrape: 0, wheelSpin: 0,
   };
 }
 
@@ -193,9 +195,11 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number, gro
 /** 가드레일, 높낮이, 절벽 처리 */
 function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
   const rail = ground.rail(c.x, c.z);
+  c.scrape = Math.max(0, c.scrape - dt * 6);
   if (rail) {
     const into = -(c.vx * rail.nx + c.vz * rail.nz);
     if (into > 0) {
+      c.scrape = Math.min(1, Math.max(c.scrape, 0.35 + into / 8) * clamp(Math.hypot(c.vx, c.vz) / 15, 0, 1));
       c.x += rail.nx * rail.depth;
       c.z += rail.nz * rail.depth;
       // 박히지 않고 레일을 따라 미끄러진다
@@ -240,6 +244,23 @@ function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
       c.vz -= uz * cut;
     }
   }
+}
+
+/** 물에 빠진 차: 물의 저항으로 느려지면서 가라앉는다 */
+export function sinkCar(c: CarState, dt: number, floor: number): void {
+  const keep = Math.exp(-2.6 * dt);
+  c.vx *= keep;
+  c.vz *= keep;
+  c.vy += (-1.5 - c.vy) * damp(5, dt);
+  c.yawRate *= keep;
+  c.heading += c.yawRate * dt;
+  c.x += c.vx * dt;
+  c.z += c.vz * dt;
+  c.y = Math.max(c.y + c.vy * dt, floor);
+  c.forwardSpeed = c.vx * Math.sin(c.heading) + c.vz * Math.cos(c.heading);
+  c.grounded = false;
+  c.drifting = false;
+  c.scrape = c.accelForward = c.accelLeft = 0;
 }
 
 /** 직전 상태와 현재 상태 사이를 이어 그려서 어떤 주사율에서도 매끄럽게 보이게 한다. */

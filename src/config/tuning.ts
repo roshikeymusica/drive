@@ -42,6 +42,11 @@ export const TUNING_DEFS = {
     offroadDrag: [5, 0, 20, 0.5, '길 밖 감속'],
     railScrub: [0.5, 0, 2, 0.05, '가드레일 마찰'],
   },
+  '충돌': {
+    treeBreakSpeed: [7, 1, 30, 0.5, '나무가 부러지는 속도 (m/s)'],
+    treeLoss: [3.5, 0, 20, 0.5, '나무에 잃는 속도 (m/s)'],
+    rockBounce: [0.25, 0, 1, 0.05, '바위에 튕기는 정도'],
+  },
   '카메라': {
     camDistance: [5.6, 3, 12, 0.1, '거리'],
     camHeight: [1.9, 0.8, 6, 0.05, '높이'],

@@ -12,18 +12,27 @@ const isTyping = (t: EventTarget | null) =>
 export class Input {
   private readonly keys = new Set<string>();
   private padReset = false;
+  private padMenu = false;
+  /** 메뉴가 열려 있으면 운전 키를 받지 않는다 */
+  enabled = true;
+  onMenu: () => void = () => {};
   onReset: () => void = () => {};
   onTogglePanel: () => void = () => {};
 
   constructor() {
     // e.code 는 키의 위치라서 한글 입력 상태에서도 똑같이 동작한다.
     addEventListener('keydown', (e) => {
-      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!this.enabled || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (DRIVE_KEYS.has(e.code)) {
         e.preventDefault();
         this.keys.add(e.code);
       }
       if (e.repeat) return;
+      if (e.code === 'Escape') {
+        e.preventDefault(); // 지금 여는 메뉴가 같은 키에 바로 닫히지 않게
+        this.keys.clear();
+        this.onMenu();
+      }
       if (e.code === 'KeyR') this.onReset();
       if (e.code === 'Backquote') this.onTogglePanel();
     });
@@ -43,6 +52,9 @@ export class Input {
 
     const pad = this.gamepad();
     if (pad) {
+      const menu = !!pad.buttons[9]?.pressed; // Start
+      if (menu && !this.padMenu) this.onMenu();
+      this.padMenu = menu;
       throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0); // RT
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0); // LT
       handbrake ||= !!(pad.buttons[0]?.pressed || pad.buttons[5]?.pressed); // A, RB
@@ -50,7 +62,7 @@ export class Input {
       const mag = clamp((Math.abs(raw) - 0.12) / 0.83, 0, 1);
       if (steer === 0) steer = -Math.sign(raw) * mag ** 1.4;
       const reset = !!pad.buttons[3]?.pressed; // Y
-      if (reset && !this.padReset) this.onReset();
+      if (reset && !this.padReset && this.enabled) this.onReset();
       this.padReset = reset;
     }
     return { throttle, brake, steer, handbrake };

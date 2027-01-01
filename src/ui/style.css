@@ -3,7 +3,7 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2233; }
 body { color: #fff4e6; font: 15px/1.5 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-#speed, #help, #tune, #focus { position: fixed; text-shadow: 0 1px 8px #0009; user-select: none; }
+#speed, #help, #menu-open, #focus { position: fixed; text-shadow: 0 1px 8px #0009; user-select: none; }
 #speed { right: 36px; bottom: 26px; pointer-events: none; text-align: right; }
 #speed b { font-size: 68px; font-weight: 300; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #speed span { margin-left: 8px; opacity: 0.75; }
@@ -11,15 +11,37 @@ body { color: #fff4e6; font: 15px/1.5 "Pretendard", "Apple SD Gothic Neo", "Malg
 #help.off { opacity: 0; }
 #help p { margin: 6px 0 0; }
 kbd { display: inline-block; min-width: 24px; margin-right: 4px; padding: 1px 7px; border-radius: 5px; background: #0006; font: inherit; font-size: 13px; text-align: center; }
-#tune { left: 24px; top: 68px; }
-#quality { position: fixed; left: 24px; top: 116px; text-shadow: 0 1px 8px #0009; }
-select { padding: 7px 10px; border: 0; border-radius: 8px; background: #0005; color: inherit; font: inherit; cursor: pointer; }
-option { background: #2b2233; }
 button { padding: 7px 12px; border: 0; border-radius: 8px; background: #0005; color: inherit; font: inherit; cursor: pointer; }
 button:hover { background: #0008; }
 :focus-visible { outline: 2px solid #ffc48a; outline-offset: 1px; }
-#seed { position: fixed; left: 24px; top: 20px; display: flex; gap: 6px; align-items: center; margin: 0; text-shadow: 0 1px 8px #0009; }
-#seed input { width: 130px; padding: 7px 10px; border: 0; border-radius: 8px; background: #0005; color: inherit; font: inherit; }
+#menu-open { left: 24px; top: 20px; transition: opacity 0.8s; }
+#menu-open.off:not(:hover) { opacity: 0; }
+#fade { position: fixed; inset: 0; background: #06121a; opacity: 0; pointer-events: none; }
+dialog { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 0; border-radius: 14px; background: #2b2233ee; color: inherit; overflow-y: auto; }
+dialog::backdrop { background: #1a102055; }
+.panel { display: grid; gap: 22px; padding: 26px 30px 28px; }
+.panel header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel h1 { flex: 1; margin: 0; font-size: 26px; font-weight: 600; }
+.panel h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: #ffb884; }
+.panel button, .panel select, .panel input[type=text] { background: #ffffff1c; }
+.panel button:hover { background: #ffffff30; }
+.panel .main { background: #ff9a5c; color: #2b1420; font-weight: 600; }
+.panel .main:hover { background: #ffb07c; }
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 36px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 36px; }
+.row span { display: flex; align-items: center; gap: 8px; }
+.row output { width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 110px; }
+input[type=checkbox] { width: 18px; height: 18px; }
+input { accent-color: #ff9a5c; }
+#seed { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+#seed input { flex: 1; min-width: 120px; padding: 7px 10px; border: 0; border-radius: 8px; color: inherit; font: inherit; }
+select { padding: 7px 10px; border: 0; border-radius: 8px; color: inherit; font: inherit; cursor: pointer; }
+option { background: #2b2233; }
+table { width: 100%; margin-bottom: 12px; border-collapse: collapse; }
+th, td { padding: 5px 0; text-align: left; font-weight: 400; }
+thead th { opacity: 0.65; font-size: 13px; }
+@media (max-width: 600px) { .columns { grid-template-columns: 1fr; } }
 #loading { position: fixed; inset: 0; display: grid; grid-auto-flow: column; gap: 10px; place-content: center; background: #2b2233; font-size: 18px; transition: opacity 0.6s; }
 #loading.off { opacity: 0; pointer-events: none; }
 #focus { left: 50%; top: 24%; transform: translateX(-50%); padding: 12px 20px; border-radius: 10px; background: #000a; pointer-events: none; white-space: nowrap; }

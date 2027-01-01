@@ -13,6 +13,7 @@ export class ChaseCamera {
   private time = 0;
   private grade = 0;
   private y = 0;
+  private jolt = 0;
   private readonly look = new THREE.Vector3();
 
   snap(c: CarState): void {
@@ -21,8 +22,13 @@ export class ChaseCamera {
     this.y = c.y;
   }
 
+  /** 부딪혔을 때 한 번 크게 흔든다 */
+  kick(strength: number): void {
+    this.jolt = Math.min(1, Math.max(this.jolt, strength));
+  }
+
   /** px, pz 는 원점을 뺀 화면용 좌표. floor 는 그 좌표의 땅 높이 */
-  update(c: CarState, px: number, pz: number, t: Tuning, dt: number, floor: (x: number, z: number) => number): void {
+  update(c: CarState, px: number, pz: number, t: Tuning, dt: number, floor: (x: number, z: number) => number, shake = 1): void {
     this.time += dt;
     const speed = Math.hypot(c.vx, c.vz);
     this.speed01 += (clamp(speed / t.topSpeed, 0, 1) - this.speed01) * damp(4, dt);
@@ -44,7 +50,8 @@ export class ChaseCamera {
     this.y += (c.y - this.y) * damp(22, dt);
 
     // 주기가 서로 다른 사인을 섞은 떨림. 빠를수록 커진다
-    const amp = t.shake * (s ** 2.2 * 0.022 + c.driftAmount * 0.006 + (c.paved ? 0 : Math.min(speed / 30, 1) * 0.035));
+    this.jolt *= Math.exp(-6 * dt);
+    const amp = t.shake * shake * (this.jolt * 0.16 + s ** 2.2 * 0.022 + c.driftAmount * 0.006 + (c.paved ? 0 : Math.min(speed / 30, 1) * 0.035));
     const T = this.time;
     const shakeX = (Math.sin(T * 31) + Math.sin(T * 47.3 + 1)) * amp * 0.5;
     const shakeY = (Math.sin(T * 37.7 + 2) + Math.sin(T * 59.1)) * amp * 0.5;

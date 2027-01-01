@@ -21,6 +21,8 @@ export type PropKind = (typeof PROPS)[number];
 export interface Instances {
   matrices: Float32Array; // 개당 16
   tints: Float32Array; // 개당 3
+  /** 나무처럼 부서질 수 있는 것은 어느 칸의 것인지. 나머지는 빈 배열 */
+  cells: Uint16Array;
 }
 export interface RoadStrip {
   positions: Float32Array;
@@ -42,6 +44,7 @@ export interface ChunkData {
 class InstanceList {
   readonly m: number[] = [];
   readonly c: number[] = [];
+  readonly cells: number[] = [];
   /** 세로축 회전과 크기 */
   add(x: number, y: number, z: number, rot: number, sx: number, sy: number, sz: number, tint: number): void {
     const c = Math.cos(rot);
@@ -58,7 +61,7 @@ class InstanceList {
     this.c.push(1, 1, 1);
   }
   pack(): Instances {
-    return { matrices: new Float32Array(this.m), tints: new Float32Array(this.c) };
+    return { matrices: new Float32Array(this.m), tints: new Float32Array(this.c), cells: new Uint16Array(this.cells) };
   }
 }
 
@@ -260,48 +263,66 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
   };
 }
 
+/** 나무나 바위가 하나 들어갈 수 있는 칸의 크기 */
+export const PLANT_CELL_SIZE = PLANT_CELL;
+
+export interface Plant {
+  kind: 'pine' | 'cypress' | 'bush' | 'rock';
+  x: number;
+  y: number;
+  z: number;
+  rot: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  tint: number;
+}
+
+/** 칸 하나에 난 것. 화면과 충돌 계산이 같이 써서 보이는 것과 부딪히는 것이 늘 같다 */
+export function plantAt(t: Terrain, gx: number, gz: number): Plant | null {
+  const r = (salt: number) => hash(t.seed, gx, gz, 70 + salt);
+  const roll = r(0);
+  const x = (gx + 0.1 + r(1) * 0.8) * PLANT_CELL;
+  const z = (gz + 0.1 + r(2) * 0.8) * PLANT_CELL;
+  const treeChance = 0.018 + t.forest(x, z) * 0.5;
+  if (roll > treeChance + 0.1) return null;
+  if (t.road.nearest(x, z, 15)) return null;
+  const y = t.height(x, z);
+  if (y < 2.5) return null;
+  const grade = Math.hypot(t.height(x + 2, z) - y, t.height(x, z + 2) - y) / 2;
+  const size = r(3);
+  const base = { x, z, rot: r(4) * Math.PI * 2, tint: lerp(0.75, 1.2, r(5)) };
+  if (roll < treeChance) {
+    if (grade > 0.75 || y < 4) return null;
+    const sink = grade * 0.5 + 0.1;
+    if (r(6) < 0.14) {
+      const s = lerp(0.8, 1.35, size);
+      return { ...base, kind: 'cypress', y: y - sink, sx: s, sy: s * lerp(0.9, 1.25, r(8)), sz: s };
+    }
+    const s = lerp(0.65, 1.3, size * size);
+    return { ...base, kind: 'pine', y: y - sink, sx: s, sy: s * lerp(0.85, 1.15, r(8)), sz: s };
+  }
+  if (grade > 0.8 || r(6) < 0.25) {
+    const s = lerp(0.3, 1.7, size ** 3);
+    return { ...base, kind: 'rock', y: y - s * 0.25, sx: s * 1.3, sy: s * 0.9, sz: s };
+  }
+  if (grade >= 0.7) return null;
+  const s = lerp(0.5, 1.3, size);
+  return { ...base, kind: 'bush', y: y - 0.1, sx: s, sy: s * clamp(0.6 + r(8) * 0.4, 0, 1), sz: s };
+}
+
 function plant(t: Terrain, x0: number, z0: number, lod: number, list: (k: PropKind) => InstanceList): void {
   const n = CHUNK / PLANT_CELL;
   const gx0 = x0 / PLANT_CELL;
   const gz0 = z0 / PLANT_CELL;
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
-      const r = (salt: number) => hash(t.seed, gx0 + i, gz0 + j, 70 + salt);
-      const roll = r(0);
-      if (lod === 2 && r(7) > 0.55) continue; // 먼 숲은 솎아 낸다
-      const x = (i + 0.1 + r(1) * 0.8) * PLANT_CELL;
-      const z = (j + 0.1 + r(2) * 0.8) * PLANT_CELL;
-      const woods = t.forest(x0 + x, z0 + z);
-      const treeChance = 0.018 + woods * 0.5;
-      if (roll > treeChance + 0.1) continue;
-      if (t.road.nearest(x0 + x, z0 + z, 15)) continue;
-      const y = t.height(x0 + x, z0 + z);
-      if (y < 2.5) continue;
-      const gx = t.height(x0 + x + 2, z0 + z) - y;
-      const gz = t.height(x0 + x, z0 + z + 2) - y;
-      const grade = Math.hypot(gx, gz) / 2;
-      const size = r(3);
-      const rot = r(4) * Math.PI * 2;
-      const tint = lerp(0.75, 1.2, r(5));
-      if (roll < treeChance) {
-        if (grade > 0.75 || y < 4) continue;
-        const sink = grade * 0.5 + 0.1;
-        if (r(6) < 0.14) {
-          const s = lerp(0.8, 1.35, size);
-          list('cypress').add(x, y - sink, z, rot, s, s * lerp(0.9, 1.25, r(8)), s, tint);
-        } else {
-          const s = lerp(0.65, 1.3, size * size);
-          list('pine').add(x, y - sink, z, rot, s, s * lerp(0.85, 1.15, r(8)), s, tint);
-        }
-      } else if (lod === 0) {
-        if (grade > 0.8 || r(6) < 0.25) {
-          const s = lerp(0.3, 1.7, size ** 3);
-          list('rock').add(x, y - s * 0.25, z, rot, s * 1.3, s * 0.9, s, tint);
-        } else if (grade < 0.7) {
-          const s = lerp(0.5, 1.3, size);
-          list('bush').add(x, y - 0.1, z, rot, s, s * clamp(0.6 + r(8) * 0.4, 0, 1), s, tint);
-        }
-      }
+      if (lod === 2 && hash(t.seed, gx0 + i, gz0 + j, 77) > 0.55) continue; // 먼 숲은 솎아 낸다
+      const p = plantAt(t, gx0 + i, gz0 + j);
+      if (!p || (lod > 0 && (p.kind === 'bush' || p.kind === 'rock'))) continue;
+      const l = list(p.kind);
+      l.add(p.x - x0, p.y, p.z - z0, p.rot, p.sx, p.sy, p.sz, p.tint);
+      l.cells.push(j * n + i);
     }
   }
 }

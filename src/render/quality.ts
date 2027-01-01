@@ -6,6 +6,7 @@ export interface Quality {
   label: string;
   maxPixelRatio: number;
   msaa: number;
+  shadows: boolean;
   shadowSize: number;
   shadowRange: number; // 그림자가 생기는 반경(m)
   ssao: boolean;
@@ -15,28 +16,18 @@ export interface Quality {
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  low: { label: '낮음', maxPixelRatio: 1, msaa: 0, shadowSize: 1024, shadowRange: 40, ssao: false, motionBlur: false, grassRange: 40, grassAmount: 0.3 },
-  medium: { label: '중간', maxPixelRatio: 1.25, msaa: 4, shadowSize: 2048, shadowRange: 85, ssao: false, motionBlur: true, grassRange: 70, grassAmount: 0.6 },
-  high: { label: '높음', maxPixelRatio: 2, msaa: 4, shadowSize: 4096, shadowRange: 140, ssao: true, motionBlur: true, grassRange: 100, grassAmount: 1 },
+  low: { label: '낮음', maxPixelRatio: 1, msaa: 0, shadows: true, shadowSize: 1024, shadowRange: 40, ssao: false, motionBlur: false, grassRange: 40, grassAmount: 0.3 },
+  medium: { label: '중간', maxPixelRatio: 1.25, msaa: 4, shadows: true, shadowSize: 2048, shadowRange: 85, ssao: false, motionBlur: true, grassRange: 70, grassAmount: 0.6 },
+  high: { label: '높음', maxPixelRatio: 2, msaa: 4, shadows: true, shadowSize: 4096, shadowRange: 140, ssao: true, motionBlur: true, grassRange: 100, grassAmount: 1 },
 };
 
-const STORE = 'drive.quality';
-
-/** 저장된 선택이 없으면 그래픽카드 이름을 보고 고른다 */
-export function initialQuality(gl: WebGLRenderingContext | WebGL2RenderingContext): QualityName {
-  try {
-    const saved = localStorage.getItem(STORE);
-    if (saved && saved in QUALITY) return saved as QualityName;
-  } catch { /* 저장소를 못 쓰면 추측한다 */ }
+/** 처음 열었을 때 그래픽카드 이름을 보고 고른다 */
+export function guessQuality(gl: WebGLRenderingContext | WebGL2RenderingContext): QualityName {
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   if (/RTX|RX [6-9]\d{3}|Apple M\d/i.test(name)) return 'high';
   if (/SwiftShader|llvmpipe|Basic Render/i.test(name)) return 'low';
   return 'medium';
-}
-
-export function saveQuality(name: QualityName): void {
-  try { localStorage.setItem(STORE, name); } catch { /* 다음에 다시 고르면 된다 */ }
 }
 
 /**

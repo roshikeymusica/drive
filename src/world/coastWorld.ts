@@ -5,6 +5,9 @@ import { SUN_DIR, SUN_LIGHT, bakeSky, shared } from './atmosphere';
 import { ChunkManager } from './chunkManager';
 import { GrassField } from './grass';
 import { setOrigin } from './materials';
+import { Broken } from './obstacles';
+import { createProps } from './props';
+import { Wreckage } from './wreckage';
 import { Sea } from './sea';
 import { Sky } from './sky';
 
@@ -13,6 +16,8 @@ export class CoastWorld {
   readonly scene = new THREE.Scene();
   readonly chunks: ChunkManager;
   readonly grass: GrassField;
+  readonly broken = new Broken();
+  readonly wreckage: Wreckage;
   private readonly sun = new THREE.DirectionalLight();
   private readonly sky = new Sky();
   private readonly sea = new Sea();
@@ -36,12 +41,15 @@ export class CoastWorld {
     this.sun.shadow.normalBias = 0.07;
     this.scene.add(this.sun, this.sun.target);
 
-    this.chunks = new ChunkManager(seed);
+    const props = createProps();
+    this.chunks = new ChunkManager(seed, props, this.broken);
+    this.wreckage = new Wreckage(props);
     this.grass = new GrassField(seed);
-    this.scene.add(this.chunks.root, this.grass.root);
+    this.scene.add(this.chunks.root, this.grass.root, this.wreckage.group);
   }
 
   setQuality(q: Quality): void {
+    this.sun.castShadow = q.shadows;
     this.range = q.shadowRange;
     const s = this.sun.shadow;
     s.mapSize.set(q.shadowSize, q.shadowSize);
@@ -55,6 +63,8 @@ export class CoastWorld {
   }
 
   setSeed(seed: number): void {
+    this.broken.clear();
+    this.wreckage.clear();
     this.chunks.setSeed(seed);
     this.grass.setSeed(seed);
   }
@@ -63,6 +73,7 @@ export class CoastWorld {
     setOrigin(x, z);
     this.chunks.setOrigin(x, z);
     this.grass.setOrigin(x, z);
+    this.wreckage.setOrigin(x, z);
   }
 
   /** lx, lz 는 원점을 뺀 차 위치 */
