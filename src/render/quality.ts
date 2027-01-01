@@ -13,12 +13,13 @@ export interface Quality {
   motionBlur: boolean;
   grassRange: number;
   grassAmount: number;
+  modelDetail: number; // 세밀한 나무와 바위를 쓰는 거리의 배율
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  low: { label: '낮음', maxPixelRatio: 1, msaa: 0, shadows: true, shadowSize: 1024, shadowRange: 40, ssao: false, motionBlur: false, grassRange: 40, grassAmount: 0.3 },
-  medium: { label: '중간', maxPixelRatio: 1.25, msaa: 4, shadows: true, shadowSize: 2048, shadowRange: 85, ssao: false, motionBlur: true, grassRange: 70, grassAmount: 0.6 },
-  high: { label: '높음', maxPixelRatio: 2, msaa: 4, shadows: true, shadowSize: 4096, shadowRange: 140, ssao: true, motionBlur: true, grassRange: 100, grassAmount: 1 },
+  low: { label: '낮음', maxPixelRatio: 1, msaa: 0, shadows: true, shadowSize: 1024, shadowRange: 40, ssao: false, motionBlur: false, grassRange: 40, grassAmount: 0.3, modelDetail: 0.55 },
+  medium: { label: '중간', maxPixelRatio: 1.25, msaa: 4, shadows: true, shadowSize: 2048, shadowRange: 85, ssao: false, motionBlur: true, grassRange: 70, grassAmount: 0.6, modelDetail: 0.8 },
+  high: { label: '높음', maxPixelRatio: 2, msaa: 4, shadows: true, shadowSize: 4096, shadowRange: 140, ssao: true, motionBlur: true, grassRange: 100, grassAmount: 1, modelDetail: 1 },
 };
 
 /** 처음 열었을 때 그래픽카드 이름을 보고 고른다 */

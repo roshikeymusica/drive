@@ -1,5 +1,6 @@
-import { clamp, lerp } from '../../core/math';
+import { clamp, lerp, smoothstep } from '../../core/math';
 import { hash, noise1, stream } from '../../core/random';
+import { depthIn, junctionNear } from './sites';
 
 /**
  * 시드로 만드는 해안도로.
@@ -144,12 +145,35 @@ export class Road {
   /** 가드레일이 필요한지 판단할 때 쓴다. 지형이 연결해 준다 */
   railNeeded: (x: number, z: number, heading: number, y: number) => boolean = () => false;
   private readonly rails = new Map<number, Uint8Array>();
+  private readonly lifts = new Map<number, number>();
 
   constructor(readonly seed: number) {}
 
   /** 길의 높이. z 만으로 정해진다 */
   elevation(z: number): number {
+    const y = this.hills(z);
+    // 다리가 놓일 곳은 아치가 들어갈 높이(25~32m)가 되게 길을 완만하게 올리거나 내린다
+    const k = Math.round(z / SEGMENT);
+    let lift = this.lifts.get(k);
+    if (lift === undefined) {
+      const j = junctionNear(this.seed, k * SEGMENT + 30);
+      lift = j?.kind === 'bridge' ? clamp(this.hills(j.z), 25, 32) - this.hills(j.z) : 0;
+      if (this.lifts.size > 200) this.lifts.clear();
+      this.lifts.set(k, lift);
+    }
+    return lift ? y + lift * (1 - smoothstep(60, 1150, Math.abs(z - k * SEGMENT - 30))) : y;
+  }
+
+  private hills(z: number): number {
     return 11 + 44 * noise1(this.seed, z / 1100, 11) + 5 * noise1(this.seed, z / 340, 12);
+  }
+
+  /** 그 z 에서 길 중심의 자리 */
+  spot(z: number): { x: number; y: number; z: number; heading: number } {
+    const seg = this.segment(Math.floor(z / SEGMENT));
+    const i = this.find(seg, z);
+    const t = clamp((z - seg.z[i]!) / (seg.z[i + 1]! - seg.z[i]!), 0, 1);
+    return { x: lerp(seg.x[i]!, seg.x[i + 1]!, t), y: lerp(seg.y[i]!, seg.y[i + 1]!, t), z, heading: lerp(seg.heading[i]!, seg.heading[i + 1]!, t) };
   }
 
   private anchor(k: number): number {
@@ -284,6 +308,11 @@ export class Road {
 
   /** 이 조각의 바다 쪽에 가드레일이 있는지 */
   hasRail(seg: RoadSegment, piece: number): boolean {
+    if (piece < 0) return this.hasRail(this.segment(seg.index - 1), this.segment(seg.index - 1).count - 2);
+    if (piece > seg.count - 2) return this.hasRail(this.segment(seg.index + 1), 0);
+    // 터널과 다리에는 벽과 난간이 있고, 휴게소는 드나들 수 있게 비운다
+    const j = junctionNear(this.seed, seg.z[piece]!);
+    if (j && depthIn(j, seg.z[piece]!) > (j.kind === 'rest' ? -16 : -3)) return false;
     let flags = this.rails.get(seg.index);
     if (!flags) {
       flags = new Uint8Array(Math.ceil(seg.count / RAIL_GROUP));

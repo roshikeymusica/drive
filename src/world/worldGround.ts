@@ -2,6 +2,7 @@ import type { Ground } from '../vehicle/physics';
 import { lerp } from '../core/math';
 import { CHUNK, LOD_CELLS } from './gen/chunk';
 import { LANE, RAIL_D, SEGMENT, bankOf, type RoadHit } from './gen/road';
+import { CROWN, INSIDE_HALF, LOT_EDGE, daylight, depthIn } from './gen/sites';
 import { Terrain } from './gen/terrain';
 
 const STEP = CHUNK / LOD_CELLS[0];
@@ -31,13 +32,43 @@ export class WorldGround implements Ground {
     return h;
   }
 
-  height(x: number, z: number): number {
-    const hit = this.terrain.road.nearest(x, z, 6.5);
-    const land = this.landHeight(x, z);
+  /** 터널이나 다리 위의 길바닥. 산 위나 다리 밑이면 null */
+  private deck(x: number, z: number, y?: number): { hit: RoadHit; surface: number; inside: number; kind: string } | null {
+    const j = this.terrain.junction(z);
+    if (!j || j.kind === 'rest') return null;
+    const inside = depthIn(j, z);
+    if (inside < -6) return null;
+    const hit = this.terrain.road.nearest(x, z, 9);
+    if (!hit) return null;
+    const surface = hit.y - bankOf(hit.curvature) * hit.d;
+    if (y !== undefined && (y < surface - 3 || (j.kind === 'tunnel' && y > surface + CROWN - 1.5))) return null;
+    return { hit, surface, inside, kind: j.kind };
+  }
+
+  /** 휴게소 마당 */
+  private yard(x: number, z: number): RoadHit | null {
+    const j = this.terrain.junction(z);
+    if (j?.kind !== 'rest' || depthIn(j, z) < 0) return null;
+    const hit = this.terrain.road.nearest(x, z, LOT_EDGE);
+    return hit && hit.d < 0 ? hit : null;
+  }
+
+  height(x: number, z: number, y?: number): number {
+    const over = this.deck(x, z, y);
+    if (over && over.inside > 0 && Math.abs(over.hit.d) < INSIDE_HALF) return over.surface + (Math.abs(over.hit.d) > 6.15 ? 0.14 : 0);
+    const hit = over || !this.underground(z) ? this.terrain.road.nearest(x, z, 6.5) : null;
+    const yard = this.yard(x, z);
+    const land = yard ? Math.max(this.landHeight(x, z), yard.y - 0.05) : this.landHeight(x, z);
     if (!hit) return land;
     const a = Math.abs(hit.d);
     const surface = hit.y - bankOf(hit.curvature) * hit.d;
     return a <= PAVED_HALF ? surface : Math.max(land, lerp(surface, land, (a - PAVED_HALF) / 0.4));
+  }
+
+  /** 길이 땅 겉면에 없는 곳(터널, 다리) */
+  private underground(z: number): boolean {
+    const j = this.terrain.junction(z);
+    return j !== null && j.kind !== 'rest' && depthIn(j, z) > 0;
   }
 
   /** 도로 포장을 뺀 땅 높이 */
@@ -53,11 +84,41 @@ export class WorldGround implements Ground {
       : this.corner(i + 1, j + 1) * (u + v - 1) + b * (1 - v) + c * (1 - u);
   }
 
-  paved(x: number, z: number): boolean {
-    return this.terrain.road.nearest(x, z, PAVED_HALF) !== null;
+  /** 카메라가 터널 벽 밖으로 나가지 않게 안쪽으로 당긴 자리 */
+  confine(x: number, z: number, y: number): { x: number; z: number } {
+    const over = this.deck(x, z, y);
+    if (!over || over.kind !== 'tunnel' || over.inside < 0) return { x, z };
+    const { hit } = over;
+    const extra = Math.abs(hit.d) - 6.7;
+    if (extra <= 0) return { x, z };
+    const side = Math.sign(hit.d);
+    return { x: x - side * extra * Math.cos(hit.heading), z: z + side * extra * Math.sin(hit.heading) };
   }
 
-  rail(x: number, z: number): { nx: number; nz: number; depth: number } | null {
+  /** 터널 안이면 들머리의 자리와 어두운 정도 */
+  indoors(x: number, z: number, y: number): { x: number; y: number; z: number; dark: number } | null {
+    const j = this.terrain.junction(z);
+    const over = j?.kind === 'tunnel' ? this.deck(x, z, y) : null;
+    if (!j || !over || over.inside <= 0) return null;
+    return { x: over.hit.x, y: over.surface, z: j.z - j.half, dark: 1 - daylight(over.inside) };
+  }
+
+  paved(x: number, z: number, y?: number): boolean {
+    if (this.underground(z)) return this.deck(x, z, y) !== null;
+    return this.terrain.road.nearest(x, z, PAVED_HALF) !== null || this.yard(x, z) !== null;
+  }
+
+  rail(x: number, z: number, y?: number): { nx: number; nz: number; depth: number } | null {
+    const over = this.deck(x, z, y);
+    if (over) {
+      // 들머리에서는 벽이 밖에서부터 서서히 좁아져 모서리에 걸리지 않는다
+      const { hit: h, inside, kind } = over;
+      const wall = (kind === 'tunnel' ? 7.05 : 6.75) - CAR_HALF + Math.max(0, -inside) * 0.3;
+      const side = Math.sign(h.d);
+      const deep = Math.abs(h.d) - wall;
+      if (deep > 0 && (inside > 0 || deep < 1.2)) return { nx: -side * Math.cos(h.heading), nz: side * Math.sin(h.heading), depth: deep };
+      if (inside > 0) return null;
+    }
     const hit = this.terrain.road.nearest(x, z, 8.6);
     const limit = RAIL_D + CAR_HALF;
     if (!hit || hit.d > limit || !this.terrain.road.hasRail(hit.segment, hit.piece)) return null;

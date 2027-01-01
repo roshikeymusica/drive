@@ -3,7 +3,11 @@ import { seedFromText } from '../src/core/random';
 import { CHUNK, LOD_CELLS, generateChunk } from '../src/world/gen/chunk';
 import { ROAD_HALF, Road, bankOf } from '../src/world/gen/road';
 import { GRASS_STRIDE, generateGrass } from '../src/world/gen/grass';
+import { BUSHES, CLIFFS, CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, cliffPoint, plantAt } from '../src/world/gen/plants';
+import { depthIn } from '../src/world/gen/sites';
 import { Terrain } from '../src/world/gen/terrain';
+import { FIXTURES, fixturesAt, polePair, type Fixture } from '../src/world/gen/roadside';
+import { Broken, Obstacles } from '../src/world/obstacles';
 import { WorldGround } from '../src/world/worldGround';
 import { createCar, stepCar } from '../src/vehicle/physics';
 import { defaultTuning } from '../src/config/tuning';
@@ -111,6 +115,8 @@ describe('도로', () => {
         const r = t.road.segment(k);
         for (let i = 0; i < r.count; i += 3) {
           expect(r.y[i]!).toBeGreaterThan(5);
+          const site = t.junction(r.z[i]!);
+          if (site && site.kind !== 'rest' && depthIn(site, r.z[i]!) > -3) continue; // 터널과 다리는 따로 본다
           for (const d of [-ROAD_HALF, 0, ROAD_HALF]) {
             const x = r.x[i]! + Math.cos(r.heading[i]!) * d;
             const z = r.z[i]! - Math.sin(r.heading[i]!) * d;
@@ -189,4 +195,97 @@ it('가드레일을 전속력으로 들이받아도 뚫고 나가지 않는다',
     }
   }
   expect(tried).toBeGreaterThan(5);
+});
+
+it('길가 시설은 길을 막지 않고, 땅에 붙어 있고, 서로 겹치지 않고, 보이는 자리에서 부딪힌다', () => {
+  const seen = new Map<string, number>();
+  for (const seed of SEEDS.slice(0, 3)) {
+    const t = new Terrain(seed);
+    const g = new WorldGround(seed);
+    const broken = new Broken();
+    const obstacles = new Obstacles(t, broken);
+    for (const k of [-3, 0, 1, 2, 800]) {
+      const r = t.road.segment(k);
+      const near: Fixture[] = [];
+      for (let i = 0; i < r.count - 1; i++) {
+        for (const f of fixturesAt(t, r, i)) {
+          seen.set(f.kind, (seen.get(f.kind) ?? 0) + 1);
+          expect(Math.abs(t.road.nearest(f.x, f.z, 20)!.d)).toBeGreaterThan(7.1);
+          const land = g.landHeight(f.x, f.z);
+          expect(f.y - land).toBeLessThan(0.3); // 밑동은 0.3m 넘게 묻혀 있다
+          expect(f.y - land).toBeGreaterThan(-0.3);
+          for (const o of near) expect(Math.hypot(o.x - f.x, o.z - f.z)).toBeGreaterThan(0.75);
+          near.push(f);
+          if (near.length > 12) near.shift();
+          const match = () => obstacles.near(f.x, f.z).find((o) => o.code === f.code);
+          expect(match()!.item).toMatchObject({ kind: f.kind, x: f.x, z: f.z });
+          expect(f.code).toBeLessThan(65536);
+        }
+      }
+    }
+  }
+  expect([...seen.keys()].sort()).toEqual([...FIXTURES].sort());
+});
+
+it('전깃줄은 늘 전봇대에서 전봇대로 이어진다', () => {
+  const t = new Terrain(SEEDS[0]!);
+  let wires = 0;
+  for (let k = 0; k < 6; k++) {
+    const r = t.road.segment(k);
+    for (let i = 0; i < r.count - 1; i++) {
+      const pair = polePair(t, r, i);
+      if (!pair?.to) continue;
+      wires++;
+      const { to } = pair;
+      const stands = fixturesAt(t, to.segment, to.piece).find((f) => f.kind === 'pole')!;
+      expect([stands.x, stands.y, stands.z]).toEqual([to.x, to.y, to.z]);
+      const gap = Math.hypot(to.x - pair.from.x, to.z - pair.from.z);
+      expect(gap).toBeGreaterThan(15);
+      expect(gap).toBeLessThan(65);
+    }
+  }
+  expect(wires).toBeGreaterThan(50);
+});
+
+describe('나무, 바위, 절벽', () => {
+  it('길을 막지 않고, 떠 있거나 파묻히지 않고, 종류가 고루 나온다', () => {
+    const seen = new Set<string>();
+    for (const seed of SEEDS) {
+      const t = new Terrain(seed);
+      for (let z = 0; z < 6000; z += 8) {
+        const x0 = t.road.xAt(z);
+        for (let d = -80; d <= 80; d += 8) {
+          const p = plantAt(t, Math.floor((x0 + d) / PLANT_CELL_SIZE), Math.floor(z / PLANT_CELL_SIZE));
+          if (!p) continue;
+          seen.add(p.kind);
+          const site = t.junction(p.z);
+          if (!(site?.kind === 'tunnel' && depthIn(site, p.z) > 20)) expect(t.road.nearest(p.x, p.z, 12)).toBeNull();
+          const gap = p.y - t.height(p.x, p.z);
+          expect(gap).toBeLessThanOrEqual(0);
+          expect(gap).toBeGreaterThan(-1.4);
+        }
+      }
+      for (let gz = 0; gz < 500; gz++) {
+        const gx0 = Math.floor(t.road.xAt(gz * CLIFF_CELL) / CLIFF_CELL);
+        for (let gx = gx0 - 6; gx <= gx0 + 6; gx++) {
+          const c = cliffAt(t, gx, gz);
+          if (!c) continue;
+          seen.add(c.kind);
+          const { half, high, out, rim } = CLIFF_SHAPE[c.kind];
+          // 속이 빈 뒤쪽은 모두 땅속에 있고, 앞면은 드러나 있다
+          for (const p of rim) {
+            const [x, y, z] = cliffPoint(c, p);
+            expect(y).toBeLessThan(t.height(x, z));
+          }
+          const [fx, fy, fz] = cliffPoint(c, [0, high * 0.45, out * 0.6]);
+          expect(fy).toBeGreaterThan(t.height(fx, fz));
+          for (const px of [-half, 0, half]) {
+            const [x, , z] = cliffPoint(c, [px, 0, out]);
+            if (t.junction(z)?.kind !== 'tunnel') expect(t.road.nearest(x, z, 10)).toBeNull();
+          }
+        }
+      }
+    }
+    for (const kind of [...TREES, ...BUSHES, ...ROCKS, ...CLIFFS]) expect(seen, kind).toContain(kind);
+  });
 });

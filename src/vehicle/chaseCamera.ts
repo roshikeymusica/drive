@@ -28,7 +28,7 @@ export class ChaseCamera {
   }
 
   /** px, pz 는 원점을 뺀 화면용 좌표. floor 는 그 좌표의 땅 높이 */
-  update(c: CarState, px: number, pz: number, t: Tuning, dt: number, floor: (x: number, z: number) => number, shake = 1): void {
+  update(c: CarState, px: number, pz: number, t: Tuning, dt: number, floor: (x: number, z: number) => number, shake = 1, confine: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z })): void {
     this.time += dt;
     const speed = Math.hypot(c.vx, c.vz);
     this.speed01 += (clamp(speed / t.topSpeed, 0, 1) - this.speed01) * damp(4, dt);
@@ -56,8 +56,7 @@ export class ChaseCamera {
     const shakeX = (Math.sin(T * 31) + Math.sin(T * 47.3 + 1)) * amp * 0.5;
     const shakeY = (Math.sin(T * 37.7 + 2) + Math.sin(T * 59.1)) * amp * 0.5;
 
-    const cx = px - sx * dist + sz * shakeX;
-    const cz = pz - sz * dist - sx * shakeX;
+    const { x: cx, z: cz } = confine(px - sx * dist + sz * shakeX, pz - sz * dist - sx * shakeX);
     const cy = Math.max(this.y + height - this.grade * dist * 0.85, floor(cx, cz) + 0.7);
     this.camera.position.set(cx, cy + shakeY, cz);
     this.look.set(px + sx * 6, this.y + 0.95 + this.grade * 6 + shakeY * 0.5, pz + sz * 6);

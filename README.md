@@ -32,3 +32,59 @@
 
 `main` 이 바뀌면 GitHub Actions 가 테스트하고, 통과하면 빌드해서 사이트에 올린다.
 설정은 `.github/workflows/deploy.yml` 에 있다. 빌드 결과물은 저장소에 넣지 않는다.
+
+## 3D 모델
+
+모델은 모두 `assets/blender/` 의 블렌더 파이썬 스크립트로 만든다. 게임은 `public/models/` 의 압축된 GLB 를 읽고,
+불러오지 못하면 코드로 만든 임시 모델을 쓴다.
+
+```bash
+pip install bpy pillow scipy scikit-image
+python assets/blender/car.py - final
+python assets/blender/roadside.py - final
+python assets/blender/nature_tex.py
+python assets/blender/nature.py bake rock cliff
+python assets/blender/nature.py billboards
+python assets/blender/nature.py export
+python assets/blender/structure_tex.py
+python assets/blender/structures.py export
+npm run models
+```
+
+첫 줄은 블렌더(5.3)를 파이썬 모듈로 설치한다. 파이썬 3.13 이 필요하다.
+`python assets/blender/car.py 폴더 draft 0123` 은 여러 각도의 확인용 그림만 뽑는다.
+`npm run models roadside` 처럼 이름을 주면 그것만 압축한다.
+
+도로 포장과 전봇대의 질감은 [Poly Haven](https://polyhaven.com) 의 CC0 텍스처(`asphalt_pit_lane`, `brushed_concrete`)로 만들었다.
+나무껍질은 `pine_bark`, `bark_willow_02`, 바위와 절벽은 `rock_face_03`, `cliff_side` 를 썼다.
+스크립트가 필요할 때 내려받는다.
+
+### 프레임 기록
+
+시드 `bench`, 640×360, 소프트웨어 렌더러. 시간은 그래픽카드와 다르니 앞뒤 비율만 본다.
+
+| 상태 | 드로우콜 (세 곳) | 삼각형 | 그리는 시간 (높음) | 로딩 (압축) |
+| --- | --- | --- | --- | --- |
+| 교체 전 (`f980531`) | 228 / 238 / 258 | 113 / 137 / 151만 | 349 / 414 / 448 ms | 0.2 MB |
+| 차 교체 | 187 / 197 / 217 | 131 / 155 / 169만 | 397 / 462 / 484 ms | 3.6 MB |
+| 도로 시설 | 200 / 215 / 237 | 139 / 161 / 180만 | 428 / 496 / 527 ms | 8.4 MB |
+| 자연물 | 190 / 200 / 215 | 91 / 99 / 113만 | 460 / 537 / 522 ms | 24 MB |
+
+마지막 묶음은 컴퓨터 상태에 따라 흔들리지 않게, 교체 전과 지금을 같은 자리에서 번갈아 그려 비교했다.
+구조물은 시작한 뒤에 따로 받는다(10.9 MB). 처음에 받는 양은 그대로다.
+
+| 자리(시드 `bench`) | 높음: 교체 전 → 지금 | 낮음: 교체 전 → 지금 |
+|---|---|---|
+| 출발점 (z 30) | 378 → 372 ms | 202 → 196 ms |
+| 마을 (z 440) | 449 → 428 ms | 209 → 208 ms |
+| 다리 (z 2430) | 441 → 424 ms | 204 → 210 ms |
+| 휴게소 (z 4800) | 429 → 410 ms | 213 → 211 ms |
+| 터널 앞 (z 7120) | 426 → 434 ms | 210 → 226 ms |
+| 터널 안 (z 7230) | 468 → 496 ms | 225 → 255 ms |
+
+### 구조물이 놓이는 자리
+
+2.4km 마다 터널, 다리, 휴게소 중 하나가 나온다. 세 구간을 지나면 셋을 모두 보게 된다. 구간마다 집 서너 채가 모인 마을이 있고,
+바다 쪽 곶에는 등대가 선다. 자리는 모두 시드와 좌표로 정해진다(`src/world/gen/sites.ts`). 그 자리에 맞춰 산과 골짜기도 함께 만들어진다.
+
+자연물을 잴 때 교체 전 버전도 다시 재니 377 / 445 / 473 ms 였다.

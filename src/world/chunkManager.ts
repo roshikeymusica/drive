@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import ChunkWorker from './chunkWorker?worker&inline';
 import type { ChunkRequest } from './chunkWorker';
-import { CHUNK, LOD_CELLS, PLANT_CELL_SIZE, PROPS, generateChunk, groundIndex, type ChunkData, type PropKind } from './gen/chunk';
+import { CHUNK, LOD_CELLS, PROPS, SCATTER, generateChunk, groundIndex, type ChunkData, type PropKind } from './gen/chunk';
 import { Terrain } from './gen/terrain';
 import { groundMaterial, roadMaterial } from './materials';
 import type { Broken } from './obstacles';
 import type { PropModel } from './props';
+import { Scatter } from './scatter';
 
 export const VIEW = 1900; // 이 거리까지 만든다
 const LOD_RANGE = [380, 820, 1350] as const;
+const CLOSE = 230; // 세밀한 모형은 이 안의 청크에만 쓴다 (청크 중심까지의 거리라 차에서 50m 안쪽은 늘 세밀하다)
 const MARGIN = 45; // 경계에서 왔다 갔다 할 때 다시 만들지 않도록 두는 여유
 const PER_FRAME = 2; // 한 프레임에 화면에 올리는 청크 수
 const IN_FLIGHT = 2; // 일꾼 하나에 미리 맡겨 두는 일
@@ -16,19 +18,41 @@ const IN_FLIGHT = 2; // 일꾼 하나에 미리 맡겨 두는 일
 interface Loaded {
   lod: number;
   group: THREE.Group | null; // null 이면 비어 있는 먼바다
+  close: boolean;
 }
 
+const pickShape = (m: PropModel, lod: number, close: boolean) => (lod > 0 ? m.far : close ? m.near : m.mid ?? m.near);
+const scattered = new Set<PropKind>(SCATTER);
 const keyOf = (cx: number, cz: number) => `${cx},${cz}`;
+
+/** 땅의 삼각형을 [그대로 둘 것, 터널 구멍에 걸치는 것] 으로 나눈다. 구멍 속에 완전히 든 것은 버린다 */
+function splitByBore(index: ArrayLike<number>, bore: Float32Array): [number[], number[]] {
+  const plain: number[] = [];
+  const edge: number[] = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const tri = [index[i]!, index[i + 1]!, index[i + 2]!];
+    const d = tri.map((v) => bore[v * 2]!);
+    const h = tri.map((v) => bore[v * 2 + 1]!);
+    const [d0, d1, h0, h1] = [Math.min(...d), Math.max(...d), Math.min(...h), Math.max(...h)];
+    if (d0 > 7.55 || d1 < -7.55 || h0 > 7.6 || h1 < -0.05) plain.push(...tri);
+    else if (d0 < -7.5 || d1 > 7.5 || h0 < 0 || h1 > 7.5) edge.push(...tri);
+  }
+  return [plain, edge];
+}
 
 /** 차 주변 청크를 만들고, 멀어진 청크는 그래픽 메모리까지 비운다. */
 export class ChunkManager {
   readonly root = new THREE.Group();
+  /** 나무, 덤불, 바위, 절벽은 청크 그룹에 넣지 않고 여기서 따로 그린다 */
+  readonly scatter: Scatter;
   private readonly loaded = new Map<string, Loaded>();
   private readonly pending = new Map<string, number>(); // 청크 → 만들고 있는 lod
   private readonly workers: { worker: Worker; busy: number }[] = [];
   private readonly ready: ChunkData[] = [];
   private readonly ground = groundMaterial();
   private readonly road = roadMaterial();
+  private readonly groundTunnel = groundMaterial(true);
+  private readonly roadTunnel = roadMaterial(true);
   private readonly indices = LOD_CELLS.map((_, i) => new THREE.BufferAttribute(groundIndex(i), 1));
   private local: Terrain | null = null; // 일꾼을 못 쓸 때
   private epoch = 0;
@@ -36,6 +60,7 @@ export class ChunkManager {
   private oz = 0;
 
   constructor(private seed: number, private readonly props: Record<PropKind, PropModel>, private readonly broken: Broken) {
+    this.scatter = new Scatter(props);
     const count = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
     try {
       for (let i = 0; i < count; i++) this.addWorker();
@@ -97,7 +122,10 @@ export class ChunkManager {
   update(x: number, z: number): void {
     for (const key of [...this.loaded.keys()]) {
       const [cx, cz] = key.split(',').map(Number) as [number, number];
-      if (ChunkManager.distance(cx, cz, x, z) > VIEW + CHUNK) this.unload(key);
+      const dist = ChunkManager.distance(cx, cz, x, z);
+      if (dist > VIEW + CHUNK) this.unload(key);
+      const c = this.loaded.get(key);
+      if (c?.group && c.lod === 0 && dist < CLOSE !== c.close && Math.abs(dist - CLOSE) > 8) this.dress(c, dist < CLOSE);
     }
 
     for (let n = 0; n < PER_FRAME && this.ready.length; n++) {
@@ -154,11 +182,26 @@ export class ChunkManager {
       g.setAttribute('position', new THREE.BufferAttribute(data.ground.positions, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(data.ground.normals, 3));
       g.setAttribute('color', new THREE.BufferAttribute(data.ground.colors, 3));
-      g.setIndex(this.indices[data.detail]!);
-      const mesh = new THREE.Mesh(g, this.ground);
-      mesh.receiveShadow = true;
-      mesh.castShadow = data.lod === 0;
-      group.add(mesh);
+      const ground = (shape: THREE.BufferGeometry, material: THREE.Material) => {
+        const mesh = new THREE.Mesh(shape, material);
+        mesh.receiveShadow = true;
+        mesh.castShadow = data.lod === 0;
+        group.add(mesh);
+      };
+      const whole = this.indices[data.detail]!;
+      const { bore } = data.ground;
+      if (bore) {
+        // 구멍에 걸치는 삼각형만 구멍 내는 재질로 그린다. 그 재질은 가려진 곳을 건너뛰지 못해 느리다
+        const [plain, edge] = splitByBore(whole.array, bore);
+        if (edge.length) {
+          const cut = g.clone();
+          cut.setAttribute('bore', new THREE.BufferAttribute(bore, 2));
+          cut.setIndex(new THREE.BufferAttribute(new Uint16Array(edge), 1));
+          ground(cut, this.groundTunnel);
+        }
+        g.setIndex(new THREE.BufferAttribute(new Uint16Array(plain), 1));
+      } else g.setIndex(whole);
+      ground(g, this.ground);
     }
     if (data.road) {
       const g = new THREE.BufferGeometry();
@@ -166,46 +209,65 @@ export class ChunkManager {
       g.setAttribute('normal', new THREE.BufferAttribute(data.road.normals, 3));
       g.setAttribute('lane', new THREE.BufferAttribute(data.road.lane, 2));
       g.setIndex(new THREE.BufferAttribute(data.road.index, 1));
-      const mesh = new THREE.Mesh(g, this.road);
+      if (data.road.cover) g.setAttribute('cover', new THREE.BufferAttribute(data.road.cover, 2));
+      const mesh = new THREE.Mesh(g, data.road.cover ? this.roadTunnel : this.road);
       mesh.receiveShadow = true;
       group.add(mesh);
     }
     for (const kind of PROPS) {
       const list = data.props[kind];
-      if (!list) continue;
+      if (!list || scattered.has(kind)) continue;
       const model = this.props[kind];
-      const mesh = new THREE.InstancedMesh(data.lod === 0 ? model.near : model.far, model.material, 0);
+      const mesh = new THREE.InstancedMesh(pickShape(model, data.lod, false), model.material, 0);
       mesh.instanceMatrix = new THREE.InstancedBufferAttribute(list.matrices, 16);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(list.tints, 3);
       mesh.count = list.matrices.length / 16;
-      mesh.castShadow = data.lod === 0;
+      mesh.castShadow = data.lod === 0 && !model.thin;
       mesh.receiveShadow = data.lod === 0;
+      mesh.userData.kind = kind;
       if (list.cells.length) {
         mesh.userData.cells = list.cells;
-        for (const [gx, gz] of this.broken.inChunk(data.cx, data.cz)) this.erase(mesh, data.cx, data.cz, gx, gz);
+        for (const code of this.broken.inChunk(data.cx, data.cz)) this.erase(mesh, code);
       }
       group.add(mesh);
     }
+    this.scatter.add(key, data);
+    for (const code of this.broken.inChunk(data.cx, data.cz)) this.scatter.hide(key, code);
     const empty = group.children.length === 0;
-    this.loaded.set(key, { lod: data.lod, group: empty ? null : group });
+    this.loaded.set(key, { lod: data.lod, group: empty ? null : group, close: false });
     if (empty) return;
     this.place(group, key);
     this.root.add(group);
   }
 
-  /** 부러진 나무를 숲에서 지운다 (그루터기와 쓰러지는 나무는 wreckage 가 그린다) */
-  hide(gx: number, gz: number): void {
-    const n = CHUNK / PLANT_CELL_SIZE;
-    const cx = Math.floor(gx / n);
-    const cz = Math.floor(gz / n);
-    const group = this.loaded.get(keyOf(cx, cz))?.group;
-    for (const o of group?.children ?? []) if (o instanceof THREE.InstancedMesh) this.erase(o, cx, cz, gx, gz);
+  /** 모형을 바꾼 뒤 부른다. 이미 깔린 청크도 새 모형으로 바꾼다 */
+  refreshProps(): void {
+    for (const c of this.loaded.values()) this.dress(c, c.close);
+    this.scatter.refreshProps();
   }
 
-  private erase(mesh: THREE.InstancedMesh, cx: number, cz: number, gx: number, gz: number): void {
-    const n = CHUNK / PLANT_CELL_SIZE;
+  /** 거리에 맞는 모형을 입힌다 */
+  private dress(c: Loaded, close: boolean): void {
+    c.close = close;
+    for (const o of c.group?.children ?? []) {
+      if (!(o instanceof THREE.InstancedMesh)) continue;
+      const model = this.props[o.userData.kind as PropKind];
+      o.geometry = pickShape(model, c.lod, close);
+      o.material = model.material;
+      o.boundingSphere = null;
+    }
+  }
+
+  /** 부서진 것을 제자리에서 지운다 (그루터기와 쓰러지는 모습은 wreckage 가 그린다) */
+  hide(cx: number, cz: number, code: number): void {
+    this.scatter.hide(keyOf(cx, cz), code);
+    const group = this.loaded.get(keyOf(cx, cz))?.group;
+    for (const o of group?.children ?? []) if (o instanceof THREE.InstancedMesh) this.erase(o, code);
+  }
+
+  private erase(mesh: THREE.InstancedMesh, code: number): void {
     const cells = mesh.userData.cells as Uint16Array | undefined;
-    const i = cells?.indexOf((gz - cz * n) * n + gx - cx * n) ?? -1;
+    const i = cells?.indexOf(code) ?? -1;
     if (i < 0) return;
     (mesh.instanceMatrix.array as Float32Array).fill(0, i * 16, i * 16 + 15); // 크기를 0으로
     mesh.instanceMatrix.needsUpdate = true;
@@ -214,6 +276,7 @@ export class ChunkManager {
   private unload(key: string): void {
     const c = this.loaded.get(key);
     this.loaded.delete(key);
+    this.scatter.remove(key);
     if (!c?.group) return;
     this.root.remove(c.group);
     for (const o of c.group.children) {
@@ -221,7 +284,7 @@ export class ChunkManager {
         o.dispose(); // 모형은 모두가 나눠 쓰니 위치 정보만 비운다
       } else if (o instanceof THREE.Mesh) {
         const g = o.geometry as THREE.BufferGeometry;
-        if (o.material === this.ground) g.setIndex(null); // 같이 쓰는 삼각형 번호는 남겨 둔다
+        if (o.material === this.ground || o.material === this.groundTunnel) g.setIndex(null); // 같이 쓰는 삼각형 번호는 남겨 둔다
         g.dispose();
       }
     }

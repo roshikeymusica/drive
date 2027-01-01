@@ -1,5 +1,6 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { hash } from '../../core/random';
+import { LOT_EDGE, depthIn } from './sites';
 import type { WorldGround } from '../worldGround';
 import { groundTint } from './chunk';
 
@@ -36,6 +37,7 @@ export function generateGrass(g: WorldGround, tx: number, tz: number): GrassData
   let minY = Infinity;
   let maxY = -Infinity;
   const total = SIDE * SIDE;
+  const lots = t.lotAt(x0 + GRASS_TILE / 2, z0 + GRASS_TILE / 2, 24) !== null;
   const nearRoad = any && t.road.nearest(x0 + GRASS_TILE / 2, z0 + GRASS_TILE / 2, 40) !== null;
   for (let m = 0; any && m < total; m++) {
     // 뒤섞인 순서로 심는다. 앞에서부터 일부만 그려도 고르게 성겨진다
@@ -57,9 +59,15 @@ export function generateGrass(g: WorldGround, tx: number, tz: number): GrassData
     const x = u * STEP;
     const z = v * STEP;
     let edge = 1;
-    if (nearRoad) {
+    const lot = lots && t.lotAt(x0 + x, z0 + z, -1.5);
+    if (lot) continue;
+    const site = t.junction(z0 + z);
+    const inside = site ? depthIn(site, z0 + z) : -Infinity;
+    if (site?.kind === 'tunnel' && inside > -2 && inside < 15 && t.road.nearest(x0 + x, z0 + z, 15)) continue;
+    if (nearRoad && !(site?.kind === 'tunnel' && inside > 0)) {
       const hit = t.road.nearest(x0 + x, z0 + z, 14);
       if (hit) edge = smoothstep(6.5, 10.5, Math.abs(hit.d));
+      if (site?.kind === 'rest' && inside > -10 && (t.road.nearest(x0 + x, z0 + z, LOT_EDGE)?.d ?? 1) < 0) continue;
       if (r(4) > edge * 1.1 - 0.05) continue;
     }
     const y = g.landHeight(x0 + x, z0 + z);

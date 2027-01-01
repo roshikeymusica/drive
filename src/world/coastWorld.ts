@@ -4,9 +4,10 @@ import type { Quality } from '../render/quality';
 import { SUN_DIR, SUN_LIGHT, bakeSky, shared } from './atmosphere';
 import { ChunkManager } from './chunkManager';
 import { GrassField } from './grass';
-import { setOrigin } from './materials';
+import { setLeafSmoothing, setOrigin, setRoadTextures, setSlopeTextures, setSlopeDetail } from './materials';
 import { Broken } from './obstacles';
-import { createProps } from './props';
+import { createProps, natureProps, roadsideProps } from './props';
+import { Structures } from './structures';
 import { Wreckage } from './wreckage';
 import { Sea } from './sea';
 import { Sky } from './sky';
@@ -16,6 +17,7 @@ export class CoastWorld {
   readonly scene = new THREE.Scene();
   readonly chunks: ChunkManager;
   readonly grass: GrassField;
+  readonly structures: Structures;
   readonly broken = new Broken();
   readonly wreckage: Wreckage;
   private readonly sun = new THREE.DirectionalLight();
@@ -25,6 +27,7 @@ export class CoastWorld {
   private readonly right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
   private readonly up = new THREE.Vector3().crossVectors(SUN_DIR, this.right);
   private range = 75;
+  private readonly props = createProps();
 
   constructor(renderer: THREE.WebGLRenderer, seed: number) {
     bakeSky(renderer);
@@ -41,14 +44,43 @@ export class CoastWorld {
     this.sun.shadow.normalBias = 0.07;
     this.scene.add(this.sun, this.sun.target);
 
-    const props = createProps();
+    const props = this.props;
     this.chunks = new ChunkManager(seed, props, this.broken);
     this.wreckage = new Wreckage(props);
     this.grass = new GrassField(seed);
-    this.scene.add(this.chunks.root, this.grass.root, this.wreckage.group);
+    this.structures = new Structures(seed);
+    this.scene.add(this.structures.root, this.chunks.root, this.chunks.scatter.root, this.grass.root, this.wreckage.group);
+  }
+
+  /** 도로 시설과 포장을 진짜 모델로 바꾼다 */
+  useRoadside(model: THREE.Group): void {
+    const { props, asphalt } = roadsideProps(model);
+    Object.assign(this.props, props);
+    if (asphalt) setRoadTextures(asphalt);
+    this.chunks.refreshProps();
+    this.wreckage.refreshProps();
+  }
+
+  /** 나무, 덤불, 풀, 바위, 절벽을 진짜 모델로 바꾼다 */
+  useNature(model: THREE.Group): void {
+    const { props, grass, slope } = natureProps(model);
+    if (slope) setSlopeTextures(slope);
+    Object.assign(this.props, props);
+    if (grass) this.grass.setShapes(grass);
+    this.chunks.refreshProps();
+    this.wreckage.refreshProps();
+  }
+
+  /** 터널, 다리, 집, 등대, 휴게소를 진짜 모델로 바꾼다 */
+  useStructures(model: THREE.Group): void {
+    this.structures.use(model);
   }
 
   setQuality(q: Quality): void {
+    setLeafSmoothing(q.msaa > 0);
+    this.chunks.scatter.setDetail(q.modelDetail);
+    this.structures.setDetail(q.modelDetail);
+    setSlopeDetail(q.modelDetail);
     this.sun.castShadow = q.shadows;
     this.range = q.shadowRange;
     const s = this.sun.shadow;
@@ -67,6 +99,7 @@ export class CoastWorld {
     this.wreckage.clear();
     this.chunks.setSeed(seed);
     this.grass.setSeed(seed);
+    this.structures.setSeed(seed);
   }
 
   setOrigin(x: number, z: number): void {
@@ -94,5 +127,8 @@ export class CoastWorld {
       t.addScaledVector(axis, Math.round(d / texel) * texel - d);
     }
     this.sun.position.copy(t).addScaledVector(SUN_DIR, 400);
+    const box = { target: t, right: this.right, up: this.up, range: this.sun.castShadow ? this.range : 0 };
+    this.chunks.scatter.update(camera, carX - lx, carZ - lz, box);
+    this.structures.update(camera, carX - lx, carZ - lz, box);
   }
 }

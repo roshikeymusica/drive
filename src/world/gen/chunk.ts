@@ -1,6 +1,9 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
-import { RAIL_D, ROAD_HALF, SEGMENT, bankOf } from './road';
+import { RAIL_D, SEGMENT, bankOf } from './road';
+import { FIXTURES, beside, fixturesAt, polePair, type FixtureKind } from './roadside';
+import { BUSHES, CLIFFS, CLIFF_CELL, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, isTree, plantAt } from './plants';
+import { BORE_LENGTH, LOT_EDGE, daylight, depthIn } from './sites';
 import { SEA_LIMIT, type Terrain } from './terrain';
 
 /**
@@ -14,20 +17,24 @@ const LOD_DROP = [0.12, 0.35, 0.9, 2] as const;
 const SKIRT = [1.5, 4, 9, 18] as const;
 /** 길이 있는 청크는 멀어도 이 정도는 세밀하게 만들어 길이 땅에 묻히지 않게 한다 */
 const ROAD_LOD = 1;
-const PLANT_CELL = 8;
 
-export const PROPS = ['pine', 'cypress', 'bush', 'rock', 'rail', 'marker'] as const;
+/** 차와의 거리에 따라 하나씩 세밀함을 고르는 것들 (scatter.ts) */
+export const SCATTER = [...TREES, ...BUSHES, ...ROCKS, ...CLIFFS] as const;
+export type ScatterKind = (typeof SCATTER)[number];
+export const PROPS = [...SCATTER, 'forest', 'rail', 'rail_a', 'rail_b', 'wire', ...FIXTURES] as const;
 export type PropKind = (typeof PROPS)[number];
 export interface Instances {
   matrices: Float32Array; // 개당 16
   tints: Float32Array; // 개당 3
-  /** 나무처럼 부서질 수 있는 것은 어느 칸의 것인지. 나머지는 빈 배열 */
+  /** 부서질 수 있는 것의 청크 안 번호(나무는 칸 번호, 길가 시설은 roadside 의 code). 나머지는 빈 배열 */
   cells: Uint16Array;
 }
 export interface RoadStrip {
   positions: Float32Array;
   normals: Float32Array;
   lane: Float32Array; // (좌우 거리, 차선 무늬 거리)
+  /** 터널 안에서만 있다: (어두운 정도, 터널 조각 번호) */
+  cover: Float32Array | null;
   index: Uint16Array;
 }
 export interface ChunkData {
@@ -36,7 +43,13 @@ export interface ChunkData {
   lod: number;
   /** 실제로 쓴 세밀함 */
   detail: number;
-  ground: { positions: Float32Array; normals: Float32Array; colors: Float32Array } | null;
+  ground: {
+    positions: Float32Array;
+    normals: Float32Array;
+    colors: Float32Array;
+    /** 터널이 지나는 청크에만 있다: 길에서 좌우 거리, 길바닥보다 높은 정도. 터널 속을 비울 때 쓴다 */
+    bore: Float32Array | null;
+  } | null;
   road: RoadStrip | null;
   props: Partial<Record<PropKind, Instances>>;
 }
@@ -45,11 +58,13 @@ class InstanceList {
   readonly m: number[] = [];
   readonly c: number[] = [];
   readonly cells: number[] = [];
-  /** 세로축 회전과 크기 */
-  add(x: number, y: number, z: number, rot: number, sx: number, sy: number, sz: number, tint: number): void {
+  /** 세로축 회전, 뒤로 누운 각도, 크기 */
+  add(x: number, y: number, z: number, rot: number, sx: number, sy: number, sz: number, tint: number, lean = 0): void {
     const c = Math.cos(rot);
     const s = Math.sin(rot);
-    this.m.push(c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1);
+    const u = Math.cos(lean);
+    const v = Math.sin(lean);
+    this.m.push(c * sx, 0, -s * sx, 0, -s * v * sz, u * sy, -c * v * sz, 0, s * u * sz, v * sy, c * u * sz, 0, x, y, z, 1);
     this.c.push(tint, tint, tint);
   }
   /** a 에서 b 로 향하는 길쭉한 조각 (모델 길이 1, +Z 방향) */
@@ -115,6 +130,9 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  const middle = t.junction(z0 + CHUNK / 2) ?? t.junction(z0) ?? t.junction(z0 + CHUNK);
+  const tunnel = middle?.kind === 'tunnel' && depthIn(middle, clamp(middle.z, z0, z0 + CHUNK)) > 0 && t.road.nearest(x0 + CHUNK / 2, clamp(middle.z, z0, z0 + CHUNK), CHUNK) !== null;
+  const bore = tunnel ? new Float32Array(count * 2) : null;
   for (let j = 0; j < side; j++) {
     for (let i = 0; i < side; i++) {
       const at = (j + 1) * w + i + 1;
@@ -130,6 +148,11 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
       normals[v + 1] = 1 / len;
       normals[v + 2] = -gz / len;
       paint(colors, v, t, x0 + i * step, z0 + j * step, y, 1 / len);
+      if (bore) {
+        const hit = t.road.nearest(x0 + i * step, z0 + j * step, 30);
+        bore[(v / 3) * 2] = hit ? hit.d : 30;
+        bore[(v / 3) * 2 + 1] = hit ? y - hit.y : 30;
+      }
     }
   }
   // 치마: 세밀함이 다른 이웃 청크 사이의 틈을 가린다
@@ -143,9 +166,13 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
         colors[k * 3 + a] = colors[src + a]!;
       }
       positions[k * 3 + 1]! -= SKIRT[detail]!;
+      if (bore) {
+        bore[k * 2] = bore[(src / 3) * 2]!;
+        bore[k * 2 + 1] = bore[(src / 3) * 2 + 1]! - SKIRT[detail]!;
+      }
     }
   }
-  return { positions, normals, colors };
+  return { positions, normals, colors, bore };
 }
 
 /** 가장자리 e(앞, 뒤, 왼, 오른)의 i 번째 정점 번호 */
@@ -198,7 +225,13 @@ function paint(out: Float32Array, v: number, t: Terrain, x: number, z: number, y
   const rock = 1 - smoothstep(0.68, 0.84, up + (noise2(t.seed, x / 23, z / 23, 62) - 0.5) * 0.12);
   const sand = (1 - smoothstep(2, 5, y)) * smoothstep(0.7, 0.9, up);
   const hit = t.road.nearest(x, z, 13);
-  const gravel = hit ? 1 - smoothstep(6.5, 11, Math.abs(hit.d)) : 0;
+  const j = t.junction(z);
+  const inside = j ? depthIn(j, z) : -1;
+  let gravel = hit && !(inside > 3 && j!.kind !== 'rest') ? 1 - smoothstep(6.5, 11, Math.abs(hit.d)) : 0;
+  if (j?.kind === 'rest' && inside > -14) {
+    const d = t.road.nearest(x, z, LOT_EDGE + 8)?.d ?? 1;
+    if (d < 0) gravel = Math.max(gravel, (1 - smoothstep(LOT_EDGE, LOT_EDGE + 6, -d)) * smoothstep(-14, -4, inside));
+  }
   for (let a = 0; a < 3; a++) {
     let c = out[v + a]!;
     c = lerp(c, SAND[a]!, sand);
@@ -215,6 +248,8 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
   const pos: number[] = [];
   const nor: number[] = [];
   const lane: number[] = [];
+  const cover: number[] = [];
+  let covered = false;
   const idx: number[] = [];
   const seg = t.road.segment(Math.floor(z0 / SEGMENT));
   const segs = [seg];
@@ -232,11 +267,17 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
         const lx = Math.cos(h);
         const lz = -Math.sin(h);
         const bank = bankOf(r.curvature[p]!);
+        const j = t.junction(r.z[p]!);
+        const inside = j?.kind === 'tunnel' ? depthIn(j, r.z[p]!) : -1;
+        if (inside > 0) covered = true;
+        const dark = inside > 0 ? 1 - daylight(inside) : 0;
+        const phase = j ? (r.z[p]! - j.z + j.half) / BORE_LENGTH : 0;
         for (const [d, dy] of SECTION) {
           pos.push(r.x[p]! + lx * d - x0, r.y[p]! - bank * d + dy, r.z[p]! + lz * d - z0);
           const len = Math.hypot(bank, 1);
           nor.push((bank * lx) / len, 1 / len, (bank * lz) / len);
           lane.push(d, r.s[p]!);
+          cover.push(dark, phase);
         }
       }
       for (let a = 0; a < W - 1; a++) {
@@ -244,14 +285,30 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
         idx.push(q, q + W, q + 1, q + 1, q + W, q + W + 1);
       }
       if (lod < 2) {
-        const edge = (p: number, d: number) => {
-          const h = r.heading[p]!;
-          return [r.x[p]! + Math.cos(h) * d - x0, r.y[p]! - bankOf(r.curvature[p]!) * d, r.z[p]! - Math.sin(h) * d - z0] as const;
+        const edge = (p: number) => {
+          const e = beside(r, p, RAIL_D);
+          return [e.x - x0, e.y, e.z - z0] as const;
         };
-        if (t.road.hasRail(r, i)) list('rail').addSpan(...edge(i, RAIL_D), ...edge(i + 1, RAIL_D));
-        if (i % 9 === 0) {
-          const [mx, my, mz] = edge(i, ROAD_HALF + 1.8);
-          list('marker').add(mx, my - 0.1, mz, r.heading[i]!, 1, 1, 1, 1);
+        if (t.road.hasRail(r, i)) {
+          list('rail').addSpan(...edge(i), ...edge(i + 1));
+          // 가드레일이 끊기는 곳은 둥글게 말린 끝으로 마감한다
+          if (!t.road.hasRail(r, i - 1)) list('rail_a').add(...edge(i), r.heading[i]!, 1, 1, 1, 1);
+          if (!t.road.hasRail(r, i + 1)) list('rail_b').add(...edge(i + 1), r.heading[i + 1]!, 1, 1, 1, 1);
+        }
+        for (const f of fixturesAt(t, r, i)) {
+          if (lod > 0 && SMALL.has(f.kind)) continue;
+          const l = list(f.kind);
+          l.add(f.x - x0, f.y, f.z - z0, f.rot, 1, 1, 1, 1);
+          l.cells.push(f.code);
+        }
+        const pair = polePair(t, r, i);
+        if (pair?.to) {
+          const { from: a, to: b } = pair;
+          // 애자가 기둥 중심보다 살짝 뒤에 있다
+          const len = Math.hypot(b.x - a.x, b.z - a.z) / 0.135;
+          const ux = (b.x - a.x) / len;
+          const uz = (b.z - a.z) / len;
+          list('wire').addSpan(a.x - ux - x0, a.y, a.z - uz - z0, b.x - ux - x0, b.y, b.z - uz - z0);
         }
       }
     }
@@ -259,70 +316,35 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
   if (!idx.length) return null;
   return {
     positions: new Float32Array(pos), normals: new Float32Array(nor),
-    lane: new Float32Array(lane), index: new Uint16Array(idx),
+    lane: new Float32Array(lane), cover: covered ? new Float32Array(cover) : null, index: new Uint16Array(idx),
   };
 }
 
-/** 나무나 바위가 하나 들어갈 수 있는 칸의 크기 */
-export const PLANT_CELL_SIZE = PLANT_CELL;
+/** 멀리서는 안 보여서 그리지 않는 것 */
+const SMALL = new Set<FixtureKind>(['sign_left', 'sign_right', 'sign_rock', 'chev_left', 'chev_right']);
 
-export interface Plant {
-  kind: 'pine' | 'cypress' | 'bush' | 'rock';
-  x: number;
-  y: number;
-  z: number;
-  rot: number;
-  sx: number;
-  sy: number;
-  sz: number;
-  tint: number;
-}
-
-/** 칸 하나에 난 것. 화면과 충돌 계산이 같이 써서 보이는 것과 부딪히는 것이 늘 같다 */
-export function plantAt(t: Terrain, gx: number, gz: number): Plant | null {
-  const r = (salt: number) => hash(t.seed, gx, gz, 70 + salt);
-  const roll = r(0);
-  const x = (gx + 0.1 + r(1) * 0.8) * PLANT_CELL;
-  const z = (gz + 0.1 + r(2) * 0.8) * PLANT_CELL;
-  const treeChance = 0.018 + t.forest(x, z) * 0.5;
-  if (roll > treeChance + 0.1) return null;
-  if (t.road.nearest(x, z, 15)) return null;
-  const y = t.height(x, z);
-  if (y < 2.5) return null;
-  const grade = Math.hypot(t.height(x + 2, z) - y, t.height(x, z + 2) - y) / 2;
-  const size = r(3);
-  const base = { x, z, rot: r(4) * Math.PI * 2, tint: lerp(0.75, 1.2, r(5)) };
-  if (roll < treeChance) {
-    if (grade > 0.75 || y < 4) return null;
-    const sink = grade * 0.5 + 0.1;
-    if (r(6) < 0.14) {
-      const s = lerp(0.8, 1.35, size);
-      return { ...base, kind: 'cypress', y: y - sink, sx: s, sy: s * lerp(0.9, 1.25, r(8)), sz: s };
-    }
-    const s = lerp(0.65, 1.3, size * size);
-    return { ...base, kind: 'pine', y: y - sink, sx: s, sy: s * lerp(0.85, 1.15, r(8)), sz: s };
-  }
-  if (grade > 0.8 || r(6) < 0.25) {
-    const s = lerp(0.3, 1.7, size ** 3);
-    return { ...base, kind: 'rock', y: y - s * 0.25, sx: s * 1.3, sy: s * 0.9, sz: s };
-  }
-  if (grade >= 0.7) return null;
-  const s = lerp(0.5, 1.3, size);
-  return { ...base, kind: 'bush', y: y - 0.1, sx: s, sy: s * clamp(0.6 + r(8) * 0.4, 0, 1), sz: s };
-}
-
+/** 먼 숲은 나무마다 그림 한 장으로 그린다. 색의 둘째 칸에 나무 종류를 적는다 */
 function plant(t: Terrain, x0: number, z0: number, lod: number, list: (k: PropKind) => InstanceList): void {
-  const n = CHUNK / PLANT_CELL;
-  const gx0 = x0 / PLANT_CELL;
-  const gz0 = z0 / PLANT_CELL;
+  const n = CHUNK / PLANT_CELL_SIZE;
+  const gx0 = x0 / PLANT_CELL_SIZE;
+  const gz0 = z0 / PLANT_CELL_SIZE;
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
-      if (lod === 2 && hash(t.seed, gx0 + i, gz0 + j, 77) > 0.55) continue; // 먼 숲은 솎아 낸다
+      if (lod === 2 && hash(t.seed, gx0 + i, gz0 + j, 77) > 0.55) continue; // 아주 먼 숲은 솎아 낸다
       const p = plantAt(t, gx0 + i, gz0 + j);
-      if (!p || (lod > 0 && (p.kind === 'bush' || p.kind === 'rock'))) continue;
-      const l = list(p.kind);
+      if (!p || (lod > 0 && !isTree(p.kind))) continue;
+      const l = list(lod > 0 ? 'forest' : p.kind);
       l.add(p.x - x0, p.y, p.z - z0, p.rot, p.sx, p.sy, p.sz, p.tint);
+      if (lod > 0) l.c[l.c.length - 2] = (TREES as readonly string[]).indexOf(p.kind);
       l.cells.push(j * n + i);
+    }
+  }
+  if (lod > 1) return;
+  const m = CHUNK / CLIFF_CELL;
+  for (let j = 0; j < m; j++) {
+    for (let i = 0; i < m; i++) {
+      const c = cliffAt(t, x0 / CLIFF_CELL + i, z0 / CLIFF_CELL + j);
+      if (c) list(c.kind).add(c.x - x0, c.y, c.z - z0, c.rot, c.sx, c.sy, c.sz, c.tint, c.lean);
     }
   }
 }

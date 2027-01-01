@@ -1,6 +1,7 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { fbm, noise1, noise2 } from '../../core/random';
-import { Road, bankOf } from './road';
+import { Road, SEGMENT, bankOf } from './road';
+import { LOT_BLEND, LOT_EDGE, carve, depthIn, junctionNear, lotsAt, type Junction, type Lot } from './sites';
 
 /** 길 옆으로 이만큼은 길 높이에 맞춰 평평하게 깎는다 */
 export const FLAT_HALF = 12;
@@ -12,6 +13,7 @@ export const SEA_LIMIT = 760;
 /** 땅 높이. 시드와 좌표만으로 정해진다. 바다 수면은 0. */
 export class Terrain {
   readonly road: Road;
+  private readonly lotCache = new Map<number, Lot[]>();
 
   constructor(readonly seed: number) {
     this.road = new Road(seed);
@@ -24,11 +26,34 @@ export class Terrain {
     return smoothstep(0.42, 0.62, noise1(this.seed, z / 290, salt));
   }
 
+  /** 구간 k 의 집과 등대 */
+  lots(k: number): Lot[] {
+    let lots = this.lotCache.get(k);
+    if (!lots) {
+      if (this.lotCache.size > 40) this.lotCache.clear();
+      this.lotCache.set(k, (lots = lotsAt(this, k)));
+    }
+    return lots;
+  }
+  /** 그 자리를 마당으로 쓰는 집이나 등대 */
+  lotAt(x: number, z: number, margin = 0): Lot | null {
+    return this.lots(Math.floor(z / SEGMENT)).find((l) => Math.hypot(x - l.x, z - l.z) < l.r + margin) ?? null;
+  }
+  junction(z: number): Junction | null {
+    return junctionNear(this.seed, z);
+  }
+
   /** 길을 내기 전의 땅 */
   natural(x: number, z: number): number {
-    const s = this.seed;
     const q = x - this.road.xAt(z);
     const y = this.road.elevation(z);
+    const h = this.land(x, z, q, y);
+    const j = junctionNear(this.seed, z);
+    return j ? Math.max(carve(this.seed, j, x, z, q, y, h), SEA_FLOOR) : h;
+  }
+
+  private land(x: number, z: number, q: number, y: number): number {
+    const s = this.seed;
     if (q >= 0) {
       const hill = 22 + 120 * noise2(s, x / 620, z / 620, 31) ** 1.5;
       let h = y + hill * smoothstep(8, 280, q);
@@ -61,12 +86,25 @@ export class Terrain {
 
   /** 길에 맞춰 깎은 땅. drop 은 길 표면 아래로 숨기는 깊이(먼 청크일수록 깊게) */
   height(x: number, z: number, drop = 0.12): number {
-    const hit = this.road.nearest(x, z, FLAT_HALF + BLEND);
+    const lot = this.lotAt(x, z, LOT_BLEND);
+    if (lot) return lerp(lot.y - drop, this.graded(x, z, drop), smoothstep(lot.r, lot.r + LOT_BLEND, Math.hypot(x - lot.x, z - lot.z)));
+    return this.graded(x, z, drop);
+  }
+
+  private graded(x: number, z: number, drop: number): number {
+    const j = junctionNear(this.seed, z);
+    const inside = j ? depthIn(j, z) : -Infinity;
+    // 휴게소는 바다 쪽으로 넓게 고른다
+    const yard = j?.kind === 'rest' ? (LOT_EDGE + 2 - FLAT_HALF) * smoothstep(-20, -4, inside) : 0;
+    const hit = this.road.nearest(x, z, FLAT_HALF + BLEND + yard);
     if (!hit) return this.natural(x, z);
+    const flat = FLAT_HALF + (hit.d < 0 ? yard : 0);
     const plane = hit.y - bankOf(hit.curvature) * clamp(hit.d, -FLAT_HALF, FLAT_HALF) - drop;
     const a = Math.abs(hit.d);
-    if (a <= FLAT_HALF) return plane;
-    return lerp(plane, this.natural(x, z), smoothstep(FLAT_HALF, FLAT_HALF + BLEND, a));
+    // 터널 위로는 산이 그대로 지나가고, 다리 밑으로는 골짜기가 그대로 지나간다
+    const through = j?.kind === 'tunnel' ? smoothstep(5, 13, inside) : j?.kind === 'bridge' ? smoothstep(1, 6, inside) : 0;
+    const w = Math.max(through, a <= flat ? 0 : smoothstep(flat, flat + BLEND, a));
+    return w === 0 ? plane : lerp(plane, this.natural(x, z), w);
   }
 
   /** 숲이 우거진 정도 0..1 */

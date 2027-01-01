@@ -4,12 +4,14 @@ import ChunkWorker from './chunkWorker?worker&inline';
 import type { GrassRequest } from './chunkWorker';
 import { GRASS_STRIDE, GRASS_TILE, generateGrass, type GrassData } from './gen/grass';
 import { translucent } from './materials';
+import type { GrassShapes } from './props';
 import { WorldGround } from './worldGround';
 
-interface Tile { mesh: THREE.Mesh<THREE.InstancedBufferGeometry> | null; total: number; tx: number; tz: number }
+type Shape = { position: THREE.BufferAttribute; index: THREE.BufferAttribute };
+interface Tile { mesh: THREE.Mesh<THREE.InstancedBufferGeometry> | null; level: number; total: number; tx: number; tz: number }
 
-/** 풀 한 포기: 서로 다른 쪽으로 휜 잎 네 장 */
-function tuft(): { position: THREE.BufferAttribute; index: THREE.BufferAttribute } {
+/** 임시 풀 한 포기: 서로 다른 쪽으로 휜 잎 네 장 */
+function tuft(): Shape {
   const pos: number[] = [];
   const idx: number[] = [];
   for (let b = 0; b < 4; b++) {
@@ -34,7 +36,8 @@ export class GrassField {
   private readonly tiles = new Map<string, Tile>();
   private readonly pending = new Set<string>();
   private readonly ready: GrassData[] = [];
-  private readonly shape = tuft();
+  /** 가까이, 중간, 멀리 쓰는 모양 */
+  private shapes: Shape[] = [tuft(), tuft(), tuft()];
   private readonly material = grassMaterial();
   private worker: Worker | null = null;
   private local: WorldGround | null = null;
@@ -58,6 +61,29 @@ export class GrassField {
     this.range = range;
     this.amount = amount;
     (this.material.userData.uRange as { value: number }).value = range;
+  }
+
+  /** 진짜 모형으로 바꾼다. 이미 심은 칸도 다음 프레임에 새 모양이 된다 */
+  setShapes(shapes: GrassShapes): void {
+    this.shapes = shapes.map((g) => ({ position: g.getAttribute('position') as THREE.BufferAttribute, index: g.index! }));
+    for (const t of this.tiles.values()) t.level = -1;
+  }
+
+  private wear(t: Tile, level: number): void {
+    if (!t.mesh || t.level === level) return;
+    t.level = level;
+    // 모양을 칸마다 복사해 둔다(아주 작다). 그래야 칸을 지울 때 남의 것을 건드리지 않는다
+    const old = t.mesh.geometry;
+    const g = new THREE.InstancedBufferGeometry();
+    const { position, index } = this.shapes[level]!;
+    g.setAttribute('position', position.clone());
+    g.setAttribute('normal', position.clone()); // 없으면 Three.js 가 면마다 각진 음영으로 바꿔 버린다. 값은 셰이더가 새로 정한다
+    g.setIndex(index.clone());
+    for (const key of ['iPlace', 'iLook']) g.setAttribute(key, old.getAttribute(key));
+    g.boundingSphere = old.boundingSphere;
+    t.mesh.geometry = g;
+    for (const key of ['iPlace', 'iLook']) old.deleteAttribute(key); // 자리 목록은 새 모양이 이어서 쓴다
+    old.dispose();
   }
 
   setSeed(seed: number): void {
@@ -85,7 +111,10 @@ export class GrassField {
       const d = far(t.tx, t.tz);
       if (d > this.range + GRASS_TILE * 2) this.remove(key);
       // 멀수록 성기게. 대신 잎이 굵어진다(셰이더)
-      else if (t.mesh) t.mesh.geometry.instanceCount = Math.ceil(t.total * this.amount * Math.min(1, Math.max(0.3, 1.35 - d / 75)));
+      else if (t.mesh) {
+        this.wear(t, d < 18 ? 0 : d < 34 ? 1 : 2);
+        t.mesh.geometry.instanceCount = Math.ceil(t.total * this.amount * Math.min(1, Math.max(0.24, 1.2 - d / 60)));
+      }
     }
     const data = this.ready.shift();
     if (data) {
@@ -115,14 +144,10 @@ export class GrassField {
   private add(data: GrassData): void {
     const key = `${data.tx},${data.tz}`;
     this.remove(key);
-    const tile: Tile = { mesh: null, total: data.blades.length / GRASS_STRIDE, tx: data.tx, tz: data.tz };
+    const tile: Tile = { mesh: null, level: -1, total: data.blades.length / GRASS_STRIDE, tx: data.tx, tz: data.tz };
     this.tiles.set(key, tile);
     if (!tile.total) return;
     const g = new THREE.InstancedBufferGeometry();
-    // 모양도 칸마다 복사해 둔다(아주 작다). 그래야 칸을 지울 때 남의 것을 건드리지 않는다
-    g.setAttribute('position', this.shape.position.clone());
-    g.setAttribute('normal', this.shape.position.clone()); // 없으면 Three.js 가 면마다 각진 음영으로 바꿔 버린다. 값은 셰이더가 새로 정한다
-    g.setIndex(this.shape.index.clone());
     const buf = new THREE.InstancedInterleavedBuffer(data.blades, GRASS_STRIDE);
     g.setAttribute('iPlace', new THREE.InterleavedBufferAttribute(buf, 4, 0));
     g.setAttribute('iLook', new THREE.InterleavedBufferAttribute(buf, 4, 4));
@@ -134,6 +159,7 @@ export class GrassField {
     g.instanceCount = 0;
     tile.mesh = new THREE.Mesh(g, this.material);
     tile.mesh.receiveShadow = true;
+    this.wear(tile, 2); // 모양이 빈 채로 한 번이라도 그려지면 셰이더가 깨진다
     this.place(tile);
     this.root.add(tile.mesh);
   }
@@ -169,7 +195,7 @@ function grassMaterial(): THREE.MeshStandardMaterial {
         float grow = 1.0 - smoothstep(uRange * 0.7, uRange, away);
         float c = cos(iPlace.w), sn = sin(iPlace.w), tip = position.y;
         vec3 p = vec3(position.x * c - position.z * sn, position.y, position.x * sn + position.z * c);
-        p.xz *= 1.0 + away * 0.022;
+        p.xz *= 1.0 + away * 0.03;
         p *= vec3(1.0, iLook.x * grow, 1.0);
         // 바람: 넓게 지나가는 돌풍과 잎의 잔떨림 (타일이 1000m 의 약수라 원점이 바뀌어도 이어진다)
         float gust = texture2D(uNoise, root.xz * 0.012 + uTime * vec2(0.05, 0.028)).b;
