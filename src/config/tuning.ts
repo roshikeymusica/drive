@@ -51,6 +51,7 @@ export const TUNING_DEFS = {
     fovBase: [58, 40, 80, 1, '기본 시야각'],
     fovSpeedAdd: [28, 0, 50, 1, '고속 시야각 증가'],
     shake: [1, 0, 4, 0.05, '흔들림'],
+    motionBlur: [1, 0, 3, 0.05, '모션 블러'],
   },
   '차체': {
     bodyRoll: [0.28, 0, 1, 0.01, '좌우 기울기'],

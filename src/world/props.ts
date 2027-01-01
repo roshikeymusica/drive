@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hash } from '../core/random';
+import { inAir } from './atmosphere';
 import type { PropKind } from './gen/chunk';
+import { leafMaterial } from './materials';
 
 /** 나무, 바위, 가드레일 모형. 하나만 만들어 두고 모든 청크가 나눠 쓴다(인스턴싱). */
 export interface PropModel {
@@ -77,7 +79,7 @@ function cypress(far: boolean): THREE.BufferGeometry {
 
 function rail(): THREE.BufferGeometry {
   // 길이 1 짜리. 청크가 실제 조각 길이(약 4m)로 늘린다
-  const steel: RGB = [0.5, 0.48, 0.47];
+  const steel: RGB = [0.42, 0.42, 0.44];
   return mergeGeometries([
     painted(new THREE.BoxGeometry(0.05, 0.13, 1.01).translate(0, 0.74, 0.5), steel),
     painted(new THREE.BoxGeometry(0.03, 0.1, 1.01).translate(-0.04, 0.63, 0.5), [0.3, 0.29, 0.29]),
@@ -87,10 +89,10 @@ function rail(): THREE.BufferGeometry {
 }
 
 export function createProps(): Record<PropKind, PropModel> {
-  const leaf = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, envMapIntensity: 0.6 });
-  const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
-  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.7 });
-  const post = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+  const leaf = leafMaterial();
+  const stone = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }));
+  const metal = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.7 }));
+  const post = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
   const same = (g: THREE.BufferGeometry, material: THREE.Material): PropModel => ({ near: g, far: g, material });
   return {
     pine: { near: pine(false), far: pine(true), material: leaf },

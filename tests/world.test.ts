@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { seedFromText } from '../src/core/random';
 import { CHUNK, LOD_CELLS, generateChunk } from '../src/world/gen/chunk';
 import { ROAD_HALF, Road, bankOf } from '../src/world/gen/road';
+import { GRASS_STRIDE, generateGrass } from '../src/world/gen/grass';
 import { Terrain } from '../src/world/gen/terrain';
 import { WorldGround } from '../src/world/worldGround';
 import { createCar, stepCar } from '../src/vehicle/physics';
@@ -44,6 +45,27 @@ describe('같은 시드는 항상 같은 맵', () => {
   it('시드가 다르면 맵도 다르다', () => {
     const make = (s: number) => generateChunk(new Terrain(s), 0, 3, 0).ground?.positions;
     expect(make(SEEDS[0]!)).not.toEqual(make(SEEDS[1]!));
+  });
+});
+
+describe('풀', () => {
+  it('심은 순서와 상관없이 같은 자리에 나고, 포장도로 위에는 없다', () => {
+    const seed = SEEDS[0]!;
+    const a = new WorldGround(seed);
+    const tiles = [0, 1, 2, 40].flatMap((tz) => {
+      const tx = Math.floor(a.terrain.road.xAt(tz * 32 + 16) / 32);
+      return [[tx, tz], [tx + 1, tz]] as [number, number][];
+    });
+    const first = tiles.map(([x, z]) => generateGrass(a, x, z));
+    const b = new WorldGround(seed);
+    expect([...tiles].reverse().map(([x, z]) => generateGrass(b, x, z)).reverse()).toEqual(first);
+    let count = 0;
+    for (const t of first) {
+      for (let i = 0; i < t.blades.length; i += GRASS_STRIDE, count++) {
+        expect(a.terrain.road.nearest(t.tx * 32 + t.blades[i]!, t.tz * 32 + t.blades[i + 2]!, 6.3)).toBeNull();
+      }
+    }
+    expect(count).toBeGreaterThan(3000);
   });
 });
 

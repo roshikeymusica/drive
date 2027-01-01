@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Tuning } from '../config/tuning';
+import { inAirAll } from '../world/atmosphere';
 import { DEG, clamp, damp, lerp } from '../core/math';
 import { WHEEL_RADIUS, type CarState } from './physics';
 
@@ -38,6 +39,7 @@ export class CarVisual {
     model.traverse((o) => {
       if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
     });
+    inAirAll(model);
     this.root.add(model);
   }
 
@@ -56,7 +58,7 @@ export class CarVisual {
     const counter = clamp(-c.slip + c.steer * 8 * DEG, -40 * DEG, 40 * DEG);
     const front = lerp(normal, counter, c.driftAmount);
     this.wheels.forEach((w, i) => w.rotation.set(c.wheelSpin, i < 2 ? front : 0, 0));
-    if (this.brakeLights) this.brakeLights.emissiveIntensity = braking ? 6 : 1.2;
+    if (this.brakeLights) this.brakeLights.emissiveIntensity = braking ? 30 : 5;
   }
 }
 
@@ -82,7 +84,7 @@ export function createPlaceholderCar(): THREE.Object3D {
   const glass = new THREE.MeshStandardMaterial({ color: 0x0b0d12, metalness: 0.7, roughness: 0.12 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 0.75 });
   const metal = new THREE.MeshStandardMaterial({ color: 0xb9bcc4, metalness: 0.9, roughness: 0.3 });
-  const head = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff0d0, emissiveIntensity: 2 });
+  const head = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff0d0, emissiveIntensity: 12 });
   const brake = new THREE.MeshStandardMaterial({ color: 0x660805, emissive: 0xff1a0a, emissiveIntensity: 1.2 });
   const add = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
     const mesh = new THREE.Mesh(g, m);

@@ -23,4 +23,4 @@
 - `npm run dev` 실행. 화면에 나온 주소를 브라우저로 연다
 - `npm test` 자동 테스트
 
-조작감 수치는 `src/config/tuning.ts` 한 파일에 모여 있다.
+조작감 수치는 `src/config/tuning.ts`, 해 높이나 안개 같은 분위기 값은 `src/config/look.ts` 에 모여 있다.

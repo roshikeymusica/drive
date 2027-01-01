@@ -40,7 +40,8 @@ export class WorldGround implements Ground {
     return a <= PAVED_HALF ? surface : Math.max(land, lerp(surface, land, (a - PAVED_HALF) / 0.4));
   }
 
-  private landHeight(x: number, z: number): number {
+  /** 도로 포장을 뺀 땅 높이 */
+  landHeight(x: number, z: number): number {
     const i = Math.floor(x / STEP);
     const j = Math.floor(z / STEP);
     const u = x / STEP - i;

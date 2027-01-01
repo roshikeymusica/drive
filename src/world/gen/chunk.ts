@@ -176,23 +176,28 @@ export function groundIndex(detail: number): Uint16Array {
   return new Uint16Array(idx);
 }
 
-const GRASS = [0.235, 0.185, 0.062];
-const MEADOW = [0.13, 0.145, 0.045];
+const GRASS = [0.2, 0.17, 0.06];
+const MEADOW = [0.095, 0.125, 0.038];
 const WOODS = [0.055, 0.075, 0.03];
 const ROCK = [0.235, 0.155, 0.115];
 const SAND = [0.5, 0.36, 0.24];
 const GRAVEL = [0.2, 0.155, 0.125];
 
-function paint(out: Float32Array, v: number, t: Terrain, x: number, z: number, y: number, up: number): void {
+/** 풀이 자라는 땅의 색. 풀잎도 같은 색을 써서 땅과 어우러진다 */
+export function groundTint(out: Float32Array, v: number, t: Terrain, x: number, z: number): void {
   const dry = noise2(t.seed, x / 90, z / 90, 61);
   const woods = t.forest(x, z) * 0.75;
+  for (let a = 0; a < 3; a++) out[v + a] = lerp(lerp(MEADOW[a]!, GRASS[a]!, dry), WOODS[a]!, woods);
+}
+
+function paint(out: Float32Array, v: number, t: Terrain, x: number, z: number, y: number, up: number): void {
+  groundTint(out, v, t, x, z);
   const rock = 1 - smoothstep(0.68, 0.84, up + (noise2(t.seed, x / 23, z / 23, 62) - 0.5) * 0.12);
   const sand = (1 - smoothstep(2, 5, y)) * smoothstep(0.7, 0.9, up);
   const hit = t.road.nearest(x, z, 13);
   const gravel = hit ? 1 - smoothstep(6.5, 11, Math.abs(hit.d)) : 0;
   for (let a = 0; a < 3; a++) {
-    let c = lerp(MEADOW[a]!, GRASS[a]!, dry);
-    c = lerp(c, WOODS[a]!, woods);
+    let c = out[v + a]!;
     c = lerp(c, SAND[a]!, sand);
     c = lerp(c, ROCK[a]!, rock);
     c = lerp(c, GRAVEL[a]!, gravel);

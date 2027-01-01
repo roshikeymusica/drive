@@ -1,88 +1,87 @@
 import * as THREE from 'three';
+import { LOOK } from '../config/look';
+import type { Quality } from '../render/quality';
+import { SUN_DIR, SUN_LIGHT, bakeSky, shared } from './atmosphere';
 import { ChunkManager } from './chunkManager';
+import { GrassField } from './grass';
 import { setOrigin } from './materials';
+import { Sea } from './sea';
+import { Sky } from './sky';
 
-/** 화면에 보이는 세상 전부: 청크, 하늘, 바다, 해. 하늘과 바다는 3단계에서 제대로 바뀐다. */
-const SUN_DIR = new THREE.Vector3(-0.78, 0.2, 0.6).normalize();
-const FOG = new THREE.Color(0xdf9878);
-
+/** 화면에 보이는 세상 전부: 청크, 풀, 하늘, 바다, 해 */
 export class CoastWorld {
   readonly scene = new THREE.Scene();
   readonly chunks: ChunkManager;
-  private readonly sun = new THREE.DirectionalLight(0xffb27a, 4.4);
-  private readonly sky = makeSky();
-  private readonly sea: THREE.Mesh;
+  readonly grass: GrassField;
+  private readonly sun = new THREE.DirectionalLight();
+  private readonly sky = new Sky();
+  private readonly sea = new Sea();
+  private readonly forward = new THREE.Vector3();
+  private readonly right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
+  private readonly up = new THREE.Vector3().crossVectors(SUN_DIR, this.right);
+  private range = 75;
 
   constructor(renderer: THREE.WebGLRenderer, seed: number) {
-    this.scene.fog = new THREE.Fog(FOG, 150, 2000);
-    this.scene.add(this.sky);
+    bakeSky(renderer);
+    this.scene.fog = new THREE.Fog(0xffffff); // 켜져 있다는 표시일 뿐, 실제 계산은 atmosphere.ts
+    this.scene.environment = this.sky.bakeEnvironment(renderer);
+    this.scene.environmentIntensity = LOOK.envIntensity;
+    this.scene.add(this.sky.mesh, this.sea.group);
 
-    const skyOnly = new THREE.Scene();
-    skyOnly.add(this.sky.clone());
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    this.scene.environment = pmrem.fromScene(skyOnly, 0.02, 1, 6000).texture;
-    this.scene.environmentIntensity = 0.8;
-    pmrem.dispose();
-
-    const cam = this.sun.shadow.camera;
+    const power = Math.max(SUN_LIGHT.r, SUN_LIGHT.g, SUN_LIGHT.b);
+    this.sun.color.copy(SUN_LIGHT).multiplyScalar(1 / power);
+    this.sun.intensity = power;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    cam.left = cam.bottom = -75;
-    cam.right = cam.top = 75;
-    cam.far = 500;
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.08;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.07;
     this.scene.add(this.sun, this.sun.target);
 
-    this.sea = new THREE.Mesh(
-      new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x0d2230, roughness: 0.22, metalness: 0.1 }),
-    );
-    this.scene.add(this.sea);
-
     this.chunks = new ChunkManager(seed);
-    this.scene.add(this.chunks.root);
+    this.grass = new GrassField(seed);
+    this.scene.add(this.chunks.root, this.grass.root);
+  }
+
+  setQuality(q: Quality): void {
+    this.range = q.shadowRange;
+    const s = this.sun.shadow;
+    s.mapSize.set(q.shadowSize, q.shadowSize);
+    s.map?.dispose();
+    s.map = null;
+    s.camera.left = s.camera.bottom = -q.shadowRange;
+    s.camera.right = s.camera.top = q.shadowRange;
+    s.camera.far = 700;
+    s.camera.updateProjectionMatrix();
+    this.grass.setQuality(q.grassRange, q.grassAmount);
+  }
+
+  setSeed(seed: number): void {
+    this.chunks.setSeed(seed);
+    this.grass.setSeed(seed);
   }
 
   setOrigin(x: number, z: number): void {
     setOrigin(x, z);
     this.chunks.setOrigin(x, z);
+    this.grass.setOrigin(x, z);
   }
 
   /** lx, lz 는 원점을 뺀 차 위치 */
-  update(carX: number, carZ: number, lx: number, y: number, lz: number, camera: THREE.Camera): void {
+  update(carX: number, carZ: number, lx: number, y: number, lz: number, camera: THREE.Camera, dt: number): void {
+    shared.uTime.value = (shared.uTime.value + dt) % 10000;
     this.chunks.update(carX, carZ);
-    this.sky.position.copy(camera.position);
-    this.sea.position.set(lx, 0, lz);
-    // 그림자 범위를 그림자 지도 한 칸 단위로 옮겨 가장자리가 어른거리지 않게 한다
-    const snap = 150 / 2048 * 8;
-    this.sun.target.position.set(Math.round(lx / snap) * snap, Math.round(y / snap) * snap, Math.round(lz / snap) * snap);
-    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIR, 250);
-  }
-}
+    this.grass.update(carX, carZ);
+    this.sky.mesh.position.copy(camera.position);
+    this.sea.group.position.set(lx, 0, lz);
 
-function makeSky(): THREE.Mesh {
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: { sunDir: { value: SUN_DIR }, fogColor: { value: FOG } },
-    vertexShader: `varying vec3 vDir;
-      void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 sunDir; uniform vec3 fogColor; varying vec3 vDir;
-      void main() {
-        vec3 d = normalize(vDir);
-        float h = max(d.y, 0.0);
-        vec3 c = mix(fogColor, vec3(0.60, 0.26, 0.30), smoothstep(0.0, 0.22, h));
-        c = mix(c, vec3(0.10, 0.12, 0.27), smoothstep(0.12, 0.75, h));
-        float s = max(dot(d, sunDir), 0.0);
-        c += vec3(1.0, 0.45, 0.14) * (pow(s, 8.0) * 0.35 + pow(s, 90.0) * 0.8);
-        c += vec3(14.0, 8.0, 3.5) * smoothstep(0.9992, 0.9996, s);
-        gl_FragColor = vec4(c, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }));
-  sky.frustumCulled = false;
-  sky.renderOrder = -1;
-  return sky;
+    // 그림자는 보고 있는 앞쪽에 더 많이 쓴다
+    camera.getWorldDirection(this.forward);
+    const t = this.sun.target.position.set(lx, y, lz).addScaledVector(this.forward.setY(0).normalize(), this.range * 0.55);
+    // 그림자 지도 한 칸 단위로만 옮겨서 가장자리가 어른거리지 않게 한다
+    const texel = (this.range * 2) / this.sun.shadow.mapSize.x;
+    for (const axis of [this.right, this.up]) {
+      const d = t.dot(axis);
+      t.addScaledVector(axis, Math.round(d / texel) * texel - d);
+    }
+    this.sun.position.copy(t).addScaledVector(SUN_DIR, 400);
+  }
 }
