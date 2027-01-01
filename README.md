@@ -46,6 +46,8 @@ python assets/blender/nature_tex.py
 python assets/blender/nature.py bake rock cliff
 python assets/blender/nature.py billboards
 python assets/blender/nature.py export
+python assets/blender/structure_tex.py
+python assets/blender/structures.py export
 npm run models
 ```
 
@@ -67,5 +69,22 @@ npm run models
 | 차 교체 | 187 / 197 / 217 | 131 / 155 / 169만 | 397 / 462 / 484 ms | 3.6 MB |
 | 도로 시설 | 200 / 215 / 237 | 139 / 161 / 180만 | 428 / 496 / 527 ms | 8.4 MB |
 | 자연물 | 190 / 200 / 215 | 91 / 99 / 113만 | 460 / 537 / 522 ms | 24 MB |
+
+마지막 묶음은 컴퓨터 상태에 따라 흔들리지 않게, 교체 전과 지금을 같은 자리에서 번갈아 그려 비교했다.
+구조물은 시작한 뒤에 따로 받는다(10.9 MB). 처음에 받는 양은 그대로다.
+
+| 자리(시드 `bench`) | 높음: 교체 전 → 지금 | 낮음: 교체 전 → 지금 |
+|---|---|---|
+| 출발점 (z 30) | 378 → 372 ms | 202 → 196 ms |
+| 마을 (z 440) | 449 → 428 ms | 209 → 208 ms |
+| 다리 (z 2430) | 441 → 424 ms | 204 → 210 ms |
+| 휴게소 (z 4800) | 429 → 410 ms | 213 → 211 ms |
+| 터널 앞 (z 7120) | 426 → 434 ms | 210 → 226 ms |
+| 터널 안 (z 7230) | 468 → 496 ms | 225 → 255 ms |
+
+### 구조물이 놓이는 자리
+
+2.4km 마다 터널, 다리, 휴게소 중 하나가 나온다. 세 구간을 지나면 셋을 모두 보게 된다. 구간마다 집 서너 채가 모인 마을이 있고,
+바다 쪽 곶에는 등대가 선다. 자리는 모두 시드와 좌표로 정해진다(`src/world/gen/sites.ts`). 그 자리에 맞춰 산과 골짜기도 함께 만들어진다.
 
 자연물을 잴 때 교체 전 버전도 다시 재니 377 / 445 / 473 ms 였다.

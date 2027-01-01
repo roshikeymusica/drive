@@ -17,7 +17,7 @@ const boundOf = (k: ScatterKind) =>
   isTree(k) ? [5, 7.5] as const : (CLIFFS as readonly string[]).includes(k) ? [3, 9] as const : [0.5, 2] as const;
 
 /** 넘치면 알아서 커지는 인스턴스 목록 */
-class Batch {
+export class Batch {
   readonly mesh: THREE.InstancedMesh;
   n = 0;
   private matrices = new Float32Array(16 * 64);
@@ -82,7 +82,7 @@ class Batch {
 }
 
 /** 그림자 지도에만 나오고 화면에는 그리지 않는다 */
-function shadowOnly(b: Batch): Batch {
+export function shadowOnly(b: Batch): Batch {
   const { mesh } = b;
   mesh.castShadow = true;
   mesh.onBeforeShadow = () => { mesh.count = b.n; };
@@ -91,7 +91,7 @@ function shadowOnly(b: Batch): Batch {
 }
 
 /** 그림자 지도에는 깊이만 그려서 색은 상관없다 */
-const solid = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+export const solid = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 
 interface Patch { x: number; z: number; lists: { kind: ScatterKind; data: Instances }[] }
 

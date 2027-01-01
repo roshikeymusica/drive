@@ -18,6 +18,7 @@ import { CarVisual, createPlaceholderCar } from './vehicle/carModel';
 import { ChaseCamera } from './vehicle/chaseCamera';
 import { collide, type Hit } from './vehicle/collision';
 import { createCar, interpolateCar, sinkCar, stepCar, type CarInput } from './vehicle/physics';
+import { indoor } from './world/atmosphere';
 import { CoastWorld } from './world/coastWorld';
 import { isTree } from './world/gen/plants';
 import { Obstacles } from './world/obstacles';
@@ -57,6 +58,8 @@ function start(): void {
   ]).then(() => {
     clearTimeout(modelWait);
     modelsReady = true;
+    // 첫 구조물까지는 한참 달려야 하니, 시작하고 나서 받는다
+    void models.load('structures').then((m) => m && world.useStructures(m));
   });
   const chase = new ChaseCamera();
   const tires = new TireFx();
@@ -169,7 +172,12 @@ function start(): void {
   });
   seedBar.set(firstSeed);
 
-  const floor = (x: number, z: number) => ground.height(x + origin.x, z + origin.z);
+  const floor = (x: number, z: number) => ground.height(x + origin.x, z + origin.z, car.y);
+  /** 카메라는 터널 벽을 뚫고 나가지 않는다 */
+  const confine = (x: number, z: number) => {
+    const p = ground.confine(x + origin.x, z + origin.z, car.y);
+    return { x: p.x - origin.x, z: p.z - origin.z };
+  };
 
   /** 부딪힌 결과를 화면과 소리로 보여 준다 */
   const react = ({ obstacle: o, kind, speed }: Hit) => {
@@ -183,7 +191,7 @@ function start(): void {
     }
     world.broken.add(o.cx, o.cz, o.code);
     world.chunks.hide(o.cx, o.cz, o.code);
-    world.wreckage.add(o.item, car.vx, car.vz, (x, z) => ground.height(x, z));
+    world.wreckage.add(o.item, car.vx, car.vz, (x, z) => ground.height(x, z, car.y));
     if (!isTree(o.item.kind)) {
       sound?.play('thud', k * 0.6);
       burst.emit(o.item.kind === 'marker' ? 'dust' : 'spark', 12 + k * 20, [at[0], at[1] + 0.5, at[2]], [0.15, 0.3], [car.vx * 0.4, 2, car.vz * 0.4], 3);
@@ -264,7 +272,9 @@ function start(): void {
     const pz = shown.z - origin.z;
     visual.root.position.set(px, shown.y, pz);
     visual.update(shown, keys.brake > 0 || keys.handbrake, tuning, dt);
-    chase.update(shown, px, pz, tuning, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake);
+    chase.update(shown, px, pz, tuning, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
+    const room = ground.indoors(shown.x, shown.z, shown.y);
+    indoor.uIndoor.value.set((room?.x ?? 0) - origin.x, room?.y ?? 0, (room?.z ?? 0) - origin.z, room?.dark ?? 0);
     for (const fx of [tires, burst]) fx.setViewport(renderer.domElement.height * auto.scale, chase.camera.fov);
     tires.update(shown, px, pz, keys.handbrake, dt, floor);
     if (shown.scrape > 0.1 && (sparkTimer += dt * 90 * shown.scrape) > 1) {
@@ -274,7 +284,7 @@ function start(): void {
       sparkTimer %= 1;
     }
     burst.update(dt);
-    world.wreckage.update(dt, (x, z) => ground.height(x, z));
+    world.wreckage.update(dt, (x, z) => ground.height(x, z, car.y));
     world.update(shown.x, shown.z, px, shown.y, pz, chase.camera, real);
     if (waiting) {
       const p = world.chunks.progress(shown.x, shown.z, 700);

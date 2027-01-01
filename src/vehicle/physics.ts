@@ -20,10 +20,11 @@ export interface CarInput {
 
 /** 차가 딛는 땅. 좌표는 원점을 빼지 않은 게임 좌표 */
 export interface Ground {
-  height(x: number, z: number): number;
-  paved(x: number, z: number): boolean;
-  /** 가드레일에 파고들었으면 밀어낼 방향(단위 벡터)과 깊이 */
-  rail(x: number, z: number): { nx: number; nz: number; depth: number } | null;
+  /** y 를 주면 그 높이에서 딛는 층을 고른다(다리 위와 아래, 터널 안과 산 위). 없으면 길 */
+  height(x: number, z: number, y?: number): number;
+  paved(x: number, z: number, y?: number): boolean;
+  /** 가드레일, 난간, 터널 벽에 파고들었으면 밀어낼 방향(단위 벡터)과 깊이 */
+  rail(x: number, z: number, y?: number): { nx: number; nz: number; depth: number } | null;
 }
 export const FLAT: Ground = { height: () => 0, paved: () => true, rail: () => null };
 
@@ -194,7 +195,7 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number, gro
 
 /** 가드레일, 높낮이, 절벽 처리 */
 function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
-  const rail = ground.rail(c.x, c.z);
+  const rail = ground.rail(c.x, c.z, c.y);
   c.scrape = Math.max(0, c.scrape - dt * 6);
   if (rail) {
     const into = -(c.vx * rail.nx + c.vz * rail.nz);
@@ -216,7 +217,7 @@ function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
   }
 
   const before = c.y;
-  const h = ground.height(c.x, c.z);
+  const h = ground.height(c.x, c.z, c.y);
   c.vy -= t.gravity * dt;
   c.y += c.vy * dt;
   // 땅에 닿았거나, 달리던 중 살짝 뜬 정도면 땅에 붙인다
@@ -228,9 +229,9 @@ function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
     c.grounded = false;
   }
   const e = 1.1;
-  c.gradX = (ground.height(c.x + e, c.z) - ground.height(c.x - e, c.z)) / (2 * e);
-  c.gradZ = (ground.height(c.x, c.z + e) - ground.height(c.x, c.z - e)) / (2 * e);
-  c.paved = ground.paved(c.x, c.z);
+  c.gradX = (ground.height(c.x + e, c.z, c.y) - ground.height(c.x - e, c.z, c.y)) / (2 * e);
+  c.gradZ = (ground.height(c.x, c.z + e, c.y) - ground.height(c.x, c.z - e, c.y)) / (2 * e);
+  c.paved = ground.paved(c.x, c.z, c.y);
 
   // 너무 가파른 곳은 벽처럼 막는다
   const grade = Math.hypot(c.gradX, c.gradZ);

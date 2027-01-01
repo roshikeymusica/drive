@@ -1,5 +1,6 @@
 import { clamp, lerp } from '../../core/math';
 import { hash } from '../../core/random';
+import { depthIn } from './sites';
 import type { Terrain } from './terrain';
 
 /** 땅에 나 있는 것들의 자리. 시드와 칸 좌표로만 정해지고, 화면과 충돌 계산이 같이 쓴다. */
@@ -32,6 +33,15 @@ export interface Placed<K extends string = string> {
 }
 export type Plant = Placed<PlantKind>;
 
+/** 길, 집터, 휴게소를 피하는지. 깊은 터널 위는 길이 없는 셈 친다 */
+function freeOf(t: Terrain, x: number, z: number, gap: number): boolean {
+  if (t.lotAt(x, z, 1)) return false;
+  const j = t.junction(z);
+  const inside = j ? depthIn(j, z) : -1;
+  if (j?.kind === 'tunnel' && inside > 20) return true;
+  return !t.road.nearest(x, z, j?.kind === 'rest' && inside > -18 ? 42 : gap);
+}
+
 export function plantAt(t: Terrain, gx: number, gz: number): Plant | null {
   const r = (salt: number) => hash(t.seed, gx, gz, 70 + salt);
   const roll = r(0);
@@ -39,7 +49,7 @@ export function plantAt(t: Terrain, gx: number, gz: number): Plant | null {
   const z = (gz + 0.1 + r(2) * 0.8) * PLANT_CELL_SIZE;
   const treeChance = 0.018 + t.forest(x, z) * 0.5;
   if (roll > treeChance + 0.1) return null;
-  if (t.road.nearest(x, z, 15)) return null;
+  if (!freeOf(t, x, z, 15)) return null;
   const y = t.height(x, z);
   if (y < 2.5) return null;
   const grade = Math.hypot(t.height(x + 2, z) - y, t.height(x, z + 2) - y) / 2;
@@ -112,8 +122,10 @@ export function cliffAt(t: Terrain, gx: number, gz: number): Cliff | null {
   // 길과 갓길 시설에는 닿지 않는다
   for (const px of [-1, 0, 1]) {
     const [ax, , az] = cliffPoint(c, [px * shape.half, 0, shape.out]);
-    if (t.road.nearest(ax, az, 13)) return null;
+    if (!freeOf(t, ax, az, 13)) return null;
   }
+  const j = t.junction(c.z);
+  if (j?.kind === 'tunnel' && Math.abs(depthIn(j, c.z)) < 16 && t.road.nearest(c.x, c.z, 24)) return null; // 터널 입구 위
   // 뒤쪽 가장자리가 전부 땅에 묻힐 때까지 내린다. 너무 많이 내려야 하면 놓지 않는다
   let sink = 0;
   for (const p of shape.rim) {

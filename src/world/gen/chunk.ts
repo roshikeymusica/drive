@@ -1,8 +1,9 @@
-import { lerp, smoothstep } from '../../core/math';
+import { clamp, lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
 import { RAIL_D, SEGMENT, bankOf } from './road';
 import { FIXTURES, beside, fixturesAt, polePair, type FixtureKind } from './roadside';
 import { BUSHES, CLIFFS, CLIFF_CELL, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, isTree, plantAt } from './plants';
+import { BORE_LENGTH, LOT_EDGE, daylight, depthIn } from './sites';
 import { SEA_LIMIT, type Terrain } from './terrain';
 
 /**
@@ -32,6 +33,8 @@ export interface RoadStrip {
   positions: Float32Array;
   normals: Float32Array;
   lane: Float32Array; // (좌우 거리, 차선 무늬 거리)
+  /** 터널 안에서만 있다: (어두운 정도, 터널 조각 번호) */
+  cover: Float32Array | null;
   index: Uint16Array;
 }
 export interface ChunkData {
@@ -40,7 +43,13 @@ export interface ChunkData {
   lod: number;
   /** 실제로 쓴 세밀함 */
   detail: number;
-  ground: { positions: Float32Array; normals: Float32Array; colors: Float32Array } | null;
+  ground: {
+    positions: Float32Array;
+    normals: Float32Array;
+    colors: Float32Array;
+    /** 터널이 지나는 청크에만 있다: 길에서 좌우 거리, 길바닥보다 높은 정도. 터널 속을 비울 때 쓴다 */
+    bore: Float32Array | null;
+  } | null;
   road: RoadStrip | null;
   props: Partial<Record<PropKind, Instances>>;
 }
@@ -121,6 +130,9 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  const middle = t.junction(z0 + CHUNK / 2) ?? t.junction(z0) ?? t.junction(z0 + CHUNK);
+  const tunnel = middle?.kind === 'tunnel' && depthIn(middle, clamp(middle.z, z0, z0 + CHUNK)) > 0 && t.road.nearest(x0 + CHUNK / 2, clamp(middle.z, z0, z0 + CHUNK), CHUNK) !== null;
+  const bore = tunnel ? new Float32Array(count * 2) : null;
   for (let j = 0; j < side; j++) {
     for (let i = 0; i < side; i++) {
       const at = (j + 1) * w + i + 1;
@@ -136,6 +148,11 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
       normals[v + 1] = 1 / len;
       normals[v + 2] = -gz / len;
       paint(colors, v, t, x0 + i * step, z0 + j * step, y, 1 / len);
+      if (bore) {
+        const hit = t.road.nearest(x0 + i * step, z0 + j * step, 30);
+        bore[(v / 3) * 2] = hit ? hit.d : 30;
+        bore[(v / 3) * 2 + 1] = hit ? y - hit.y : 30;
+      }
     }
   }
   // 치마: 세밀함이 다른 이웃 청크 사이의 틈을 가린다
@@ -149,9 +166,13 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
         colors[k * 3 + a] = colors[src + a]!;
       }
       positions[k * 3 + 1]! -= SKIRT[detail]!;
+      if (bore) {
+        bore[k * 2] = bore[(src / 3) * 2]!;
+        bore[k * 2 + 1] = bore[(src / 3) * 2 + 1]! - SKIRT[detail]!;
+      }
     }
   }
-  return { positions, normals, colors };
+  return { positions, normals, colors, bore };
 }
 
 /** 가장자리 e(앞, 뒤, 왼, 오른)의 i 번째 정점 번호 */
@@ -204,7 +225,13 @@ function paint(out: Float32Array, v: number, t: Terrain, x: number, z: number, y
   const rock = 1 - smoothstep(0.68, 0.84, up + (noise2(t.seed, x / 23, z / 23, 62) - 0.5) * 0.12);
   const sand = (1 - smoothstep(2, 5, y)) * smoothstep(0.7, 0.9, up);
   const hit = t.road.nearest(x, z, 13);
-  const gravel = hit ? 1 - smoothstep(6.5, 11, Math.abs(hit.d)) : 0;
+  const j = t.junction(z);
+  const inside = j ? depthIn(j, z) : -1;
+  let gravel = hit && !(inside > 3 && j!.kind !== 'rest') ? 1 - smoothstep(6.5, 11, Math.abs(hit.d)) : 0;
+  if (j?.kind === 'rest' && inside > -14) {
+    const d = t.road.nearest(x, z, LOT_EDGE + 8)?.d ?? 1;
+    if (d < 0) gravel = Math.max(gravel, (1 - smoothstep(LOT_EDGE, LOT_EDGE + 6, -d)) * smoothstep(-14, -4, inside));
+  }
   for (let a = 0; a < 3; a++) {
     let c = out[v + a]!;
     c = lerp(c, SAND[a]!, sand);
@@ -221,6 +248,8 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
   const pos: number[] = [];
   const nor: number[] = [];
   const lane: number[] = [];
+  const cover: number[] = [];
+  let covered = false;
   const idx: number[] = [];
   const seg = t.road.segment(Math.floor(z0 / SEGMENT));
   const segs = [seg];
@@ -238,11 +267,17 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
         const lx = Math.cos(h);
         const lz = -Math.sin(h);
         const bank = bankOf(r.curvature[p]!);
+        const j = t.junction(r.z[p]!);
+        const inside = j?.kind === 'tunnel' ? depthIn(j, r.z[p]!) : -1;
+        if (inside > 0) covered = true;
+        const dark = inside > 0 ? 1 - daylight(inside) : 0;
+        const phase = j ? (r.z[p]! - j.z + j.half) / BORE_LENGTH : 0;
         for (const [d, dy] of SECTION) {
           pos.push(r.x[p]! + lx * d - x0, r.y[p]! - bank * d + dy, r.z[p]! + lz * d - z0);
           const len = Math.hypot(bank, 1);
           nor.push((bank * lx) / len, 1 / len, (bank * lz) / len);
           lane.push(d, r.s[p]!);
+          cover.push(dark, phase);
         }
       }
       for (let a = 0; a < W - 1; a++) {
@@ -281,7 +316,7 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
   if (!idx.length) return null;
   return {
     positions: new Float32Array(pos), normals: new Float32Array(nor),
-    lane: new Float32Array(lane), index: new Uint16Array(idx),
+    lane: new Float32Array(lane), cover: covered ? new Float32Array(cover) : null, index: new Uint16Array(idx),
   };
 }
 

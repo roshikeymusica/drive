@@ -4,6 +4,7 @@ import { CHUNK, LOD_CELLS, generateChunk } from '../src/world/gen/chunk';
 import { ROAD_HALF, Road, bankOf } from '../src/world/gen/road';
 import { GRASS_STRIDE, generateGrass } from '../src/world/gen/grass';
 import { BUSHES, CLIFFS, CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, cliffPoint, plantAt } from '../src/world/gen/plants';
+import { depthIn } from '../src/world/gen/sites';
 import { Terrain } from '../src/world/gen/terrain';
 import { FIXTURES, fixturesAt, polePair, type Fixture } from '../src/world/gen/roadside';
 import { Broken, Obstacles } from '../src/world/obstacles';
@@ -114,6 +115,8 @@ describe('도로', () => {
         const r = t.road.segment(k);
         for (let i = 0; i < r.count; i += 3) {
           expect(r.y[i]!).toBeGreaterThan(5);
+          const site = t.junction(r.z[i]!);
+          if (site && site.kind !== 'rest' && depthIn(site, r.z[i]!) > -3) continue; // 터널과 다리는 따로 본다
           for (const d of [-ROAD_HALF, 0, ROAD_HALF]) {
             const x = r.x[i]! + Math.cos(r.heading[i]!) * d;
             const z = r.z[i]! - Math.sin(r.heading[i]!) * d;
@@ -255,7 +258,8 @@ describe('나무, 바위, 절벽', () => {
           const p = plantAt(t, Math.floor((x0 + d) / PLANT_CELL_SIZE), Math.floor(z / PLANT_CELL_SIZE));
           if (!p) continue;
           seen.add(p.kind);
-          expect(t.road.nearest(p.x, p.z, 12)).toBeNull();
+          const site = t.junction(p.z);
+          if (!(site?.kind === 'tunnel' && depthIn(site, p.z) > 20)) expect(t.road.nearest(p.x, p.z, 12)).toBeNull();
           const gap = p.y - t.height(p.x, p.z);
           expect(gap).toBeLessThanOrEqual(0);
           expect(gap).toBeGreaterThan(-1.4);
@@ -277,7 +281,7 @@ describe('나무, 바위, 절벽', () => {
           expect(fy).toBeGreaterThan(t.height(fx, fz));
           for (const px of [-half, 0, half]) {
             const [x, , z] = cliffPoint(c, [px, 0, out]);
-            expect(t.road.nearest(x, z, 10)).toBeNull();
+            if (t.junction(z)?.kind !== 'tunnel') expect(t.road.nearest(x, z, 10)).toBeNull();
           }
         }
       }

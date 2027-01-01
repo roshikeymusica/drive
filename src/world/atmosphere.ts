@@ -87,6 +87,66 @@ export function inAir<M extends THREE.Material>(mat: M): M {
   return mat;
 }
 
+/**
+ * 차가 터널에 들어갔을 때의 빛. (터널 들머리의 x, 길바닥 y, z, 어두운 정도) 는 원점을 뺀 화면 좌표다.
+ * 바깥 빛을 줄이고, 천장에 줄지어 선 조명을 더한다.
+ */
+export const indoor = { uIndoor: { value: new THREE.Vector4() } };
+export const TUNNEL_GLSL = /* glsl */ `
+  const vec3 LAMP_COLOR = vec3(1.0, 0.70, 0.40);
+  /** p: 터널 조각 안의 자리(x 는 가운데에서, y 는 길바닥에서, z 는 8m 마다 조명이 4 에 있다) */
+  vec3 tunnelLamps(vec3 p, vec3 n) {
+    float z = mod(p.z, 8.0);
+    float sum = 0.0;
+    for (int i = -1; i <= 1; i++) {
+      for (int s = -1; s <= 1; s += 2) {
+        vec3 l = vec3(float(s) * 3.7, 6.7, 4.0 + float(i) * 8.0) - vec3(p.x, p.y, z);
+        float dd = dot(l, l) + 0.35;
+        l *= inversesqrt(dd);
+        sum += max(dot(n, l) * 0.9 + 0.1, 0.0) * (0.25 + 0.75 * max(l.y, 0.0)) * 30.0 / dd;
+      }
+    }
+    return LAMP_COLOR * (sum + 0.30);
+  }`;
+
+/** 터널 속에서 어두워지고 조명이 비치는 재질(차) */
+export function underLamps<M extends THREE.Material>(mat: M): M {
+  if (mat.userData.underLamps || !(mat instanceof THREE.MeshStandardMaterial)) return mat;
+  mat.userData.underLamps = true;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = function (s, r) {
+    prev.call(this, s, r);
+    Object.assign(s.uniforms, indoor);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec4 uIndoor;\n${TUNNEL_GLSL}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        if (uIndoor.w > 0.0) {
+          float open = 1.0 - uIndoor.w * 0.96;
+          reflectedLight.directDiffuse *= open; reflectedLight.directSpecular *= open;
+          reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open;
+          vec3 at = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition - uIndoor.xyz;
+          vec3 nw = (vec4(normal, 0.0) * viewMatrix).xyz;
+          vec3 rw = (vec4(reflect(-normalize(vViewPosition), normal), 0.0) * viewMatrix).xyz;
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * tunnelLamps(at, nw) * 0.55 * uIndoor.w;
+          // 매끈한 면에는 지나가는 조명이 길게 비친다
+          float shine = 1.0 - roughnessFactor;
+          #ifdef USE_CLEARCOAT
+            shine = max(shine, 0.95);
+            clearcoatSpecularDirect *= open; clearcoatSpecularIndirect *= open;
+          #endif
+          float up = (6.7 - at.y) / max(rw.y, 0.03);
+          vec3 hit = at + rw * up;
+          float side = 1.0 - smoothstep(0.1, 0.5, abs(abs(hit.x) - 3.7));
+          float lamp = 1.0 - smoothstep(0.6, 1.3, abs(mod(hit.z, 8.0) - 4.0));
+          float edge = 0.04 + 0.5 * pow(1.0 - max(dot(nw, normalize(cameraPosition - at - uIndoor.xyz)), 0.0), 4.0);
+          reflectedLight.indirectSpecular += LAMP_COLOR * (side * lamp * 26.0 + 0.35) * edge * shine * step(0.0, rw.y) * uIndoor.w;
+        }`);
+  };
+  const key = mat.customProgramCacheKey;
+  mat.customProgramCacheKey = function () { return `${key.call(this)}|lamps`; };
+  return mat;
+}
+
 export function inAirAll(root: THREE.Object3D): void {
   root.traverse((o) => {
     if (o instanceof THREE.Mesh) for (const m of [o.material].flat()) inAir(m as THREE.Material);

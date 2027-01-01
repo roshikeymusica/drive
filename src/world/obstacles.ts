@@ -1,6 +1,8 @@
 import { CHUNK } from './gen/chunk';
 import { CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, cliffAt, cliffPoint, isRock, isTree, plantAt, type Placed } from './gen/plants';
-import type { RoadSegment } from './gen/road';
+import { SEGMENT, type RoadSegment } from './gen/road';
+import { SOLIDS, structuresAt } from './gen/sites';
+import type { Box } from '../vehicle/boxPush';
 import { fixturesAt, type FixtureKind } from './gen/roadside';
 import type { Terrain } from './gen/terrain';
 
@@ -32,6 +34,8 @@ export interface Obstacle {
   code: number;
   item: Placed;
   radius: number;
+  /** 있으면 동그라미 대신 네모로 친다 */
+  box?: Box;
   top: number;
   breakable: boolean;
   /** 부술 때 차가 잃는 속도의 배율. 보통 나무가 1 */
@@ -54,6 +58,7 @@ export class Obstacles {
   private readonly cache = new Map<string, Obstacle | null>();
   private readonly walls = new Map<string, Obstacle[]>();
   private readonly posts = new Map<string, Obstacle[]>();
+  private readonly houses = new Map<number, Obstacle[]>();
 
   constructor(private readonly terrain: Terrain, private readonly broken: Broken) {}
 
@@ -70,6 +75,8 @@ export class Obstacles {
         if (o) keep(o);
       }
     }
+    const k = Math.floor(z / SEGMENT);
+    for (let i = k - 1; i <= k + 1; i++) for (const o of this.buildings(i)) if (Math.hypot(o.item.x - x, o.item.z - z) < o.radius + 6) out.push(o);
     const wx = Math.floor(x / CLIFF_CELL);
     const wz = Math.floor(z / CLIFF_CELL);
     for (let gz = wz - 1; gz <= wz + 1; gz++) for (let gx = wx - 1; gx <= wx + 1; gx++) out.push(...this.cliff(gx, gz));
@@ -101,6 +108,25 @@ export class Obstacles {
         return { cx, cz, code, item: { ...f, sx: 1, sy: 1, sz: 1, tint: 1 }, radius, top: f.y + top, breakable, weight: 0.12 };
       });
       this.posts.set(key, list);
+    }
+    return list;
+  }
+
+  /** 구간 k 의 건물과 터널 입구 벽 */
+  private buildings(k: number): Obstacle[] {
+    let list = this.houses.get(k);
+    if (!list) {
+      if (this.houses.size > 20) this.houses.clear();
+      list = structuresAt(this.terrain, k).flatMap((s) => (SOLIDS[s.kind] ?? []).map(([l, f, halfX, halfZ, high]) => ({
+        cx: 0, cz: 0, code: -1, weight: 1, breakable: false,
+        item: {
+          kind: s.kind, x: s.x + s.left[0] * l + s.front[0] * f, y: s.y + s.front[1] * f, z: s.z + s.left[2] * l + s.front[2] * f,
+          rot: Math.atan2(s.front[0], s.front[2]), sx: 1, sy: 1, sz: 1, tint: 1,
+        },
+        box: { rot: Math.atan2(s.front[0], s.front[2]), halfX, halfZ },
+        radius: Math.hypot(halfX, halfZ), top: s.y + high,
+      })));
+      this.houses.set(k, list);
     }
     return list;
   }

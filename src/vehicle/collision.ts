@@ -1,6 +1,7 @@
 import type { Tuning } from '../config/tuning';
 import { clamp } from '../core/math';
 import type { Obstacle } from '../world/obstacles';
+import { boxPush } from './boxPush';
 import type { CarState } from './physics';
 
 const HALF_WIDTH = 0.95;
@@ -20,6 +21,20 @@ export function collide(c: CarState, obstacles: Obstacle[], t: Tuning): Hit[] {
     if (c.y > o.top || c.y < o.item.y - 3) continue;
     const fx = Math.sin(c.heading);
     const fz = Math.cos(c.heading);
+    if (o.box) {
+      const p = boxPush(c, HALF_LENGTH, HALF_WIDTH, o.item.x, o.item.z, o.box);
+      if (p) {
+        c.x += p.nx * p.depth;
+        c.z += p.nz * p.depth;
+        const into = -(c.vx * p.nx + c.vz * p.nz);
+        if (into <= 0) continue;
+        c.vx += p.nx * into * (1 + t.rockBounce);
+        c.vz += p.nz * into * (1 + t.rockBounce);
+        c.yawRate += clamp(p.twist * into * -0.03, -1.5, 1.5);
+        if (into > 1.5) hits.push({ obstacle: o, kind: 'bump', speed: into });
+      }
+      continue;
+    }
     const dx = o.item.x - c.x;
     const dz = o.item.z - c.z;
     // 차를 기준으로 한 위치: 앞(a), 왼쪽(b)

@@ -35,7 +35,7 @@ function borderPoints(prim, into) {
 }
 
 /** 곡면의 법선과 색이 덜 망가지는 쪽으로 삼각형을 합친다. 가장자리는 옆 부품과 맞물리니 건드리지 않는다 */
-function simplify(prim, target, error, fixed, flags) {
+function simplify(prim, target, error, fixed, flags, lockUV = 2) {
   const index = new Uint32Array(prim.getIndices().getArray());
   if (index.length / 3 <= target) return index.length / 3;
   const attribute = (name) => prim.getAttribute(name);
@@ -56,7 +56,8 @@ function simplify(prim, target, error, fixed, flags) {
     for (let k = 0; k < n; k++) weights.push(w);
     at += n;
   }
-  const locks = Uint8Array.from({ length: count }, (_, i) => (fixed.has(KEY(pos, i)) ? 1 : 0));
+  const uv = attribute('TEXCOORD_0');
+  const locks = Uint8Array.from({ length: count }, (_, i) => (fixed.has(KEY(pos, i)) || (uv && uv.getElement(i, [])[1] > lockUV) ? 1 : 0));
   const [out] = MeshoptSimplifier.simplifyWithAttributes(index, pos, 3, data, stride, weights, locks, Math.floor(target) * 3, error, flags);
   prim.getIndices().setArray(new Uint32Array(out));
   return out.length / 3;
@@ -80,7 +81,7 @@ async function pack(name, spec) {
   for (const mesh of root.listMeshes()) {
     const key = Object.keys(spec.triangles ?? {}).find((k) => mesh.getName().startsWith(k));
     for (const prim of mesh.listPrimitives()) {
-      if (key) console.log(`  ${mesh.getName()}: ${prim.getIndices().getCount() / 3} → ${simplify(prim, spec.triangles[key], spec.error ?? 0.002, fixed, spec.flags ?? [])}`);
+      if (key) console.log(`  ${mesh.getName()}: ${prim.getIndices().getCount() / 3} → ${simplify(prim, spec.triangles[key], spec.error ?? 0.002, fixed, /_(mid|far)$/.test(mesh.getName()) ? spec.flags ?? [] : [], spec.lockUV)}`);
     }
   }
   for (const [material, use] of Object.entries(spec.textures ?? {})) {
@@ -118,7 +119,7 @@ const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 for (const [name, spec] of Object.entries(MODELS)) if (!wanted.length || wanted.includes(name)) await pack(name, spec);
 
 // 처음 로딩에 받는 양의 한도
-const sizes = await Promise.all((await readdir(OUT)).map(async (f) => (await stat(new URL(f, OUT))).size));
+const sizes = await Promise.all((await readdir(OUT)).filter((f) => !MODELS[f.replace('.glb', '')]?.later).map(async (f) => (await stat(new URL(f, OUT))).size));
 const total = sizes.reduce((a, b) => a + b, 0) / 1024 / 1024;
-console.log(`모델 전체 ${total.toFixed(1)} MB`);
+console.log(`처음에 받는 모델 ${total.toFixed(1)} MB`);
 if (total > 29) throw new Error('처음에 받는 모델이 29MB 를 넘는다');

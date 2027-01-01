@@ -31,4 +31,16 @@ export const MODELS = {
       billboard: { color: 'billboard_color.png', normal: 'billboard_normal_s.png' },
     },
   },
+  structures: {
+    later: true, // 달리는 동안 받는다
+    triangles: {
+      arch_mid: 5500, arch_far: 1200, rest_mid: 7000, rest_far: 1600, portal_mid: 2500, lighthouse_mid: 3200,
+      house_a_mid: 4500, house_b_mid: 4500, house_c_mid: 4500, deck_mid: 700, bore_mid: 1100,
+    },
+    error: 0.05,
+    lockUV: 2240 / 3072, // 이 아래 그림(창문, 문, 조명)을 쓰는 낱장은 지우지 않는다
+    flags: ['Permissive'],
+    ktx2: { isUASTC: true, enableRDO: true, rdoQualityLevel: 4, needSupercompression: true },
+    textures: { structure: { color: 'structure_color.png', orm: 'structure_orm.png', normal: 'structure_normal.png' } },
+  },
 };

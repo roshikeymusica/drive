@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { inAir } from './atmosphere';
+import { TUNNEL_GLSL, inAir } from './atmosphere';
 import { BOARDS } from './boards';
 import { DEEP_WATER } from './sea';
 
@@ -23,7 +23,10 @@ const NOISE = /* glsl */ `
     return mix(mix(h21(i), h21(vec2(j.x, i.y)), k.x), mix(h21(vec2(i.x, j.y)), h21(j), k.x), k.y);
   }
   // 멀어서 무늬가 픽셀보다 작아지면 평균값으로 바꿔 자글거림을 막는다
-  float detail(vec2 g, float f) { return mix(wnoise(g, f), 0.5, smoothstep(0.3, 1.0, (fwidth(g.x) + fwidth(g.y)) * f)); }
+  float detail(vec2 g, float f) {
+    float blur = (fwidth(g.x) + fwidth(g.y)) * f;
+    return blur < 1.0 ? mix(wnoise(g, f), 0.5, smoothstep(0.3, 1.0, blur)) : 0.5;
+  }
 `;
 
 /** 얇은 잎을 뚫고 나오는 햇빛. 해를 마주 볼 때 잎 가장자리가 빛난다. */
@@ -35,7 +38,16 @@ export const translucent = (color: string, amount: string) => /* glsl */ `
     reflectedLight.directDiffuse += directLight.color * (${color}) * (${amount}) * (0.06 + 0.5 * through);
   }`;
 
-interface Parts { key: string; uniforms?: Record<string, THREE.IUniform>; pars?: string; varying?: string; attribute?: string; assign?: string; color: string; bump: string; rough?: string; finish?: string; fog?: string }
+/** dark 만큼 바깥 빛을 줄이고 터널 조명을 더한다 */
+const INDOORS = (dark: string, at: string) => /* glsl */ `
+  {
+    float open = 1.0 - (${dark}) * 0.985;
+    reflectedLight.directDiffuse *= open; reflectedLight.directSpecular *= open;
+    reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open;
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * tunnelLamps(${at}, (vec4(normal, 0.0) * viewMatrix).xyz) * 0.55 * (${dark});
+  }`;
+
+interface Parts { key: string; uniforms?: Record<string, THREE.IUniform>; pars?: string; varying?: string; attribute?: string; assign?: string; color: string; bump: string; rough?: string; finish?: string; fog?: string; lights?: string }
 
 function surface(mat: THREE.MeshStandardMaterial, p: Parts): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (s) => {
@@ -49,6 +61,7 @@ function surface(mat: THREE.MeshStandardMaterial, p: Parts): THREE.MeshStandardM
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.color}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${p.rough ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${p.bump}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${p.lights ?? ''}`)
       .replace('#include <opaque_fragment>', `${p.finish ?? ''}\n#include <opaque_fragment>`)
       .replace('#include <fog_fragment>', p.fog ?? '#include <fog_fragment>');
   };
@@ -58,12 +71,15 @@ function surface(mat: THREE.MeshStandardMaterial, p: Parts): THREE.MeshStandardM
 
 const blank = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
 blank.needsUpdate = true;
-const slope = { uSlope: { value: blank as THREE.Texture }, uSlopeNormal: { value: blank as THREE.Texture }, uSlopeOn: { value: 0 } };
+const slope = { uSlope: { value: blank as THREE.Texture }, uSlopeNormal: { value: blank as THREE.Texture }, uSlopeOn: { value: 0 }, uSlopeFine: { value: 1 } };
+/** 낮은 품질에서는 바위의 잔무늬를 겹치지 않는다 */
+export function setSlopeDetail(detail: number): void {
+  slope.uSlopeFine.value = detail < 0.7 ? 0 : 1;
+}
 /** 산비탈과 바닷가 절벽에 입힐 바위 그림 */
 export function setSlopeTextures({ color, normal }: RoadTextures): void {
   for (const t of [color, normal]) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 4;
     t.needsUpdate = true;
   }
   slope.uSlope.value = color;
@@ -71,14 +87,17 @@ export function setSlopeTextures({ color, normal }: RoadTextures): void {
   slope.uSlopeOn.value = 1;
 }
 
-export function groundMaterial(): THREE.Material {
+/** tunnel 이면 터널이 지나는 자리를 비운다 */
+export function groundMaterial(tunnel = false): THREE.Material {
   return surface(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), {
-    key: 'ground',
+    key: tunnel ? 'ground-tunnel' : 'ground',
     uniforms: slope,
-    pars: 'uniform sampler2D uSlope, uSlopeNormal; uniform float uSlopeOn;',
+    pars: 'uniform sampler2D uSlope, uSlopeNormal; uniform float uSlopeOn, uSlopeFine;',
+    ...(tunnel && { varying: 'varying vec2 vBore;\n', attribute: 'attribute vec2 bore;\n', assign: 'vBore = bore;' }),
     // 물속 땅은 바다와 같은 농도의 안개를 써야 윤곽이 비쳐 보이지 않는다
     fog: 'float wet = smoothstep(0.0, -1.5, vPos.y); gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vFogView, mix(1.0, 0.45, wet), 1.0 - wet);',
     color: /* glsl */ `
+      ${tunnel ? 'if (abs(vBore.x) < 7.55 && vBore.y > -0.05 && vBore.y < 7.6) discard;' : ''}
       vec3 up = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
       float steep = 1.0 - smoothstep(0.62, 0.84, up.y);
       float n = detail(vPos.xz, 0.05) * 0.35 + detail(vPos.xz, 0.4) * 0.3 + detail(vPos.xz, 3.0) * 0.35;
@@ -88,32 +107,36 @@ export function groundMaterial(): THREE.Material {
       diffuseColor.rgb *= mix(0.6 + 0.8 * n, 0.42 + 0.75 * layer + 0.4 * n, steep * (1.0 - uSlopeOn));
       // 바위 사진을 옆에서 본 두 방향(x, z)으로 입힌다. 크기가 다른 것을 겹쳐 반복을 숨긴다
       vec3 rockBump = vec3(0.0);
-      vec2 gx = dFdx(vPos.zy), gy = dFdy(vPos.zy), hx = dFdx(vPos.xy), hy = dFdy(vPos.xy);
+      // 얼마나 흐린 단계를 읽을지 직접 정한다. 가로세로의 평균이라 비스듬한 면도 덜 뭉개지고, 분기 안에서도 안전하다
+      vec3 mx = dFdx(vPos), my = dFdy(vPos);
+      float texels = float(textureSize(uSlope, 0).x) * 0.05;
+      float lg = log2(texels) + 0.25 * log2(dot(mx.zy, mx.zy) * dot(my.zy, my.zy) + 1e-12);
+      float lh = log2(texels) + 0.25 * log2(dot(mx.xy, mx.xy) * dot(my.xy, my.xy) + 1e-12);
       if (uSlopeOn * steep > 0.02) {
         // 두 방향이 섞이는 좁은 띠를 빼면 한쪽만 읽는다
         vec2 w = pow(abs(up.xz), vec2(8.0)); w = clamp(w / (w.x + w.y + 1e-5) * 1.3 - 0.15, 0.0, 1.0); w /= w.x + w.y;
         vec3 stone = vec3(0.0);
         vec2 org = mod(uOrigin, 1000.0);
         float sag = wnoise(vPos.xz, 0.035) * 5.0; // 지층이 자로 그은 듯 곧지 않게 휜다
-        float close = 1.0 - smoothstep(110.0, 170.0, length(vViewPosition)); // 잔무늬는 가까이에서만 읽는다
+        float close = uSlopeFine * (1.0 - smoothstep(55.0, 95.0, length(vViewPosition))); // 잔무늬는 가까이에서만 읽는다
         if (w.x > 0.0) {
           vec2 q = vec2(vPos.z + org.y, vPos.y + sag);
-          vec3 c = textureGrad(uSlope, q * 0.05, gx * 0.05, gy * 0.05).rgb;
-          vec2 k = (textureGrad(uSlopeNormal, q * 0.05, gx * 0.05, gy * 0.05).rg * 2.0 - 1.0) * 1.4;
+          vec3 c = textureLod(uSlope, q * 0.05, lg).rgb;
+          vec2 k = (textureLod(uSlopeNormal, q * 0.05, lg).rg * 2.0 - 1.0) * 1.4;
           if (close > 0.0) {
-            c = mix(c, textureGrad(uSlope, q * 0.16, gx * 0.16, gy * 0.16).rgb * (c.g * 2.6 + 0.35), close);
-            k += (textureGrad(uSlopeNormal, q * 0.16, gx * 0.16, gy * 0.16).rg * 2.0 - 1.0) * close;
+            c = mix(c, textureLod(uSlope, q * 0.16, lg + 1.68).rgb * (c.g * 2.6 + 0.35), close);
+            k += (textureLod(uSlopeNormal, q * 0.16, lg + 1.68).rg * 2.0 - 1.0) * close;
           }
           stone += w.x * c;
           rockBump += w.x * vec3(0.0, k.y, k.x);
         }
         if (w.y > 0.0) {
           vec2 q = vec2(vPos.x + org.x, vPos.y + sag);
-          vec3 c = textureGrad(uSlope, q * 0.05, hx * 0.05, hy * 0.05).rgb;
-          vec2 k = (textureGrad(uSlopeNormal, q * 0.05, hx * 0.05, hy * 0.05).rg * 2.0 - 1.0) * 1.4;
+          vec3 c = textureLod(uSlope, q * 0.05, lh).rgb;
+          vec2 k = (textureLod(uSlopeNormal, q * 0.05, lh).rg * 2.0 - 1.0) * 1.4;
           if (close > 0.0) {
-            c = mix(c, textureGrad(uSlope, q * 0.16, hx * 0.16, hy * 0.16).rgb * (c.g * 2.6 + 0.35), close);
-            k += (textureGrad(uSlopeNormal, q * 0.16, hx * 0.16, hy * 0.16).rg * 2.0 - 1.0) * close;
+            c = mix(c, textureLod(uSlope, q * 0.16, lh + 1.68).rgb * (c.g * 2.6 + 0.35), close);
+            k += (textureLod(uSlopeNormal, q * 0.16, lh + 1.68).rg * 2.0 - 1.0) * close;
           }
           stone += w.y * c;
           rockBump += w.y * vec3(k.x, k.y, 0.0);
@@ -127,7 +150,7 @@ export function groundMaterial(): THREE.Material {
       {
         vec2 b = (texture2D(uNoise, vPos.xz * 0.05).rg - 0.5) * 0.7 + (texture2D(uNoise, vPos.xz * 0.37).rg - 0.5) * 0.6;
         // 절벽은 위에서 내려다본 무늬가 늘어나니 옆에서 본 무늬를 쓴다
-        vec2 c = (texture2D(uNoise, vec2(vPos.x + vPos.z, vPos.y * 1.6) * 0.06).rg - 0.5) * 1.9;
+        vec2 c = uSlopeOn > 0.5 ? vec2(0.0) : (texture2D(uNoise, vec2(vPos.x + vPos.z, vPos.y * 1.6) * 0.06).rg - 0.5) * 1.9;
         vec3 w = normalize(up + mix(vec3(-b.x, 0.0, -b.y), vec3(-c.x * 0.6, -c.y, -c.x * 0.6), steep));
         w = mix(w, normalize(up + rockBump * 0.85), steep * uSlopeOn);
         normal = normalize((viewMatrix * vec4(w, 0.0)).xyz);
@@ -162,14 +185,16 @@ export function setRoadTextures({ color, normal }: RoadTextures): void {
   asphalt.uAsphaltOn.value = 1;
 }
 
-export function roadMaterial(): THREE.Material {
+/** tunnel 이면 터널 속의 길: 바깥 빛이 줄고 천장 조명이 비친다 */
+export function roadMaterial(tunnel = false): THREE.Material {
   return surface(new THREE.MeshStandardMaterial({ roughness: 0.8 }), {
-    key: 'road',
+    key: tunnel ? 'road-tunnel' : 'road',
     uniforms: asphalt,
-    pars: 'uniform sampler2D uAsphalt, uAsphaltNormal; uniform float uAsphaltOn;',
-    varying: 'varying vec2 vLane;\n',
-    attribute: 'attribute vec2 lane;\n',
-    assign: 'vLane = lane;',
+    pars: `uniform sampler2D uAsphalt, uAsphaltNormal; uniform float uAsphaltOn;${tunnel ? TUNNEL_GLSL : ''}`,
+    varying: `varying vec2 vLane;\n${tunnel ? 'varying vec2 vCover;\n' : ''}`,
+    attribute: `attribute vec2 lane;\n${tunnel ? 'attribute vec2 cover;\n' : ''}`,
+    assign: tunnel ? 'vLane = lane; vCover = cover;' : 'vLane = lane;',
+    ...(tunnel && { lights: INDOORS('vCover.x', 'vec3(vLane.x, 0.0, vCover.y * 8.0)') }),
     color: /* glsl */ `
       float grain = uAsphaltOn > 0.5 ? 0.5 : detail(vPos.xz, 14.0);
       float worn = detail(vPos.xz, 0.2);
@@ -209,13 +234,37 @@ export function roadMaterial(): THREE.Material {
   });
 }
 
+const GLOW = `#include <emissivemap_fragment>
+      { float glow = 1.0 - texture2D(roughnessMap, vRoughnessMapUv).r; totalEmissiveRadiance += diffuseColor.rgb * (glow * glow * 22.0 + glow * 0.5); }`;
+
 /** 도로 시설. 그림의 빨강(ORM 의 R)이 낮은 곳은 스스로 빛난다: 가로등, 반사판 */
 export function roadsideMaterial(mat: THREE.MeshStandardMaterial): THREE.Material {
   mat.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      { float glow = 1.0 - texture2D(roughnessMap, vRoughnessMapUv).r; totalEmissiveRadiance += diffuseColor.rgb * (glow * glow * 22.0 + glow * 0.5); }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', GLOW);
   };
   mat.customProgramCacheKey = () => 'roadside';
+  return inAir(mat);
+}
+
+/** 터널 속. 인스턴스 색의 빨강과 초록이 조각 앞뒤 끝에 드는 바깥 빛이다 */
+export function boreMaterial(src: THREE.MeshStandardMaterial): THREE.Material {
+  const mat = src.clone();
+  mat.userData = {};
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying float vDay;')
+      .replace('#include <color_vertex>', `
+        vColor = vec4(1.0);
+        #ifdef USE_COLOR
+          vColor.rgb = color.rgb;
+        #endif
+        vAt = position; vDay = mix(instanceColor.r, instanceColor.g, clamp(position.z / 8.0, 0.0, 1.0));`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vAt; varying float vDay;\n${TUNNEL_GLSL}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${INDOORS('1.0 - min(vDay, 1.0)', 'vAt')}`)
+      .replace('#include <emissivemap_fragment>', GLOW);
+  };
+  mat.customProgramCacheKey = () => 'bore';
   return inAir(mat);
 }
 

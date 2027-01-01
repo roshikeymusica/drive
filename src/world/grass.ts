@@ -112,8 +112,8 @@ export class GrassField {
       if (d > this.range + GRASS_TILE * 2) this.remove(key);
       // 멀수록 성기게. 대신 잎이 굵어진다(셰이더)
       else if (t.mesh) {
-        this.wear(t, d < 22 ? 0 : d < 42 ? 1 : 2);
-        t.mesh.geometry.instanceCount = Math.ceil(t.total * this.amount * Math.min(1, Math.max(0.24, 1.22 - d / 66)));
+        this.wear(t, d < 18 ? 0 : d < 34 ? 1 : 2);
+        t.mesh.geometry.instanceCount = Math.ceil(t.total * this.amount * Math.min(1, Math.max(0.24, 1.2 - d / 60)));
       }
     }
     const data = this.ready.shift();

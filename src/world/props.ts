@@ -21,10 +21,10 @@ export interface PropModel {
   thin?: boolean;
 }
 
-type RGB = readonly [number, number, number];
+export type RGB = readonly [number, number, number];
 
 /** 색을 정점에 칠한다. 아래쪽은 어둡게 해서 그늘진 느낌을 낸다 */
-function painted(g: THREE.BufferGeometry, color: RGB, shade = 0): THREE.BufferGeometry {
+export function painted(g: THREE.BufferGeometry, color: RGB, shade = 0): THREE.BufferGeometry {
   const out = g.index ? g.toNonIndexed() : g;
   out.deleteAttribute('uv');
   const pos = out.getAttribute('position');
@@ -130,7 +130,7 @@ function wires(): THREE.BufferGeometry {
 }
 
 /** 압축을 위해 정수로 줄여 둔 위치와 법선을 원래 크기로 편다 */
-function unpack(o: THREE.Mesh): THREE.BufferGeometry {
+export function unpack(o: THREE.Mesh): THREE.BufferGeometry {
   const g = (o.geometry as THREE.BufferGeometry).clone();
   for (const key of ['position', 'normal']) {
     const a = g.getAttribute(key);

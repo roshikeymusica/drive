@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Tuning } from '../config/tuning';
-import { inAir, inAirAll } from '../world/atmosphere';
+import { inAir, inAirAll, underLamps } from '../world/atmosphere';
 import { DEG, clamp, damp, lerp, smoothstep } from '../core/math';
 import { WHEEL_RADIUS, type CarState } from './physics';
 
@@ -106,9 +106,11 @@ export class CarVisual {
     model.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.receiveShadow = true;
-      o.castShadow = !(o.material as THREE.Material).transparent; // 유리는 그림자를 만들지 않는다
+      // 유리는 그림자를 만들지 않는다. 차체에 가려지는 작은 부품은 그림자에 티가 안 난다
+      o.castShadow = !(o.material as THREE.Material).transparent && !/caliper|label|light/.test(o.name);
     });
     inAirAll(model);
+    model.traverse((o) => { if (o instanceof THREE.Mesh) for (const m of [o.material].flat()) underLamps(m as THREE.Material); });
     this.root.add(model);
     return parts;
   }

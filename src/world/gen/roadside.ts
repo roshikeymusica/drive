@@ -1,5 +1,6 @@
 import { hash, noise1 } from '../../core/random';
 import { bankOf, type RoadSegment } from './road';
+import { depthIn } from './sites';
 import type { Terrain } from './terrain';
 
 /**
@@ -39,7 +40,14 @@ const stretch = (t: Terrain, z: number) => noise1(t.seed, z / 900, 81);
 
 export interface Pole { x: number; y: number; z: number; segment: RoadSegment; piece: number }
 
+/** 터널, 다리, 휴게소에는 길가 시설을 세우지 않는다 */
+function reserved(t: Terrain, z: number, margin: number): boolean {
+  const j = t.junction(z);
+  return j !== null && depthIn(j, z) > -margin;
+}
+
 function poleAt(t: Terrain, segment: RoadSegment, piece: number): Pole | null {
+  if (reserved(t, segment.z[piece]!, 14)) return null;
   if (stretch(t, segment.z[piece]!) > 0.52) return null;
   const p = beside(segment, piece, POLE_D);
   return { ...p, y: p.y - SINK, segment, piece };
@@ -63,6 +71,7 @@ export function polePair(t: Terrain, r: RoadSegment, i: number): { from: Pole; t
 
 export function fixturesAt(t: Terrain, r: RoadSegment, i: number): Fixture[] {
   const out: Fixture[] = [];
+  if (reserved(t, r.z[i]!, 9)) return out;
   const heading = r.heading[i]!;
   const add = (kind: FixtureKind, d: number, rot: number, slot: number) => {
     const p = beside(r, i, d);

@@ -25,6 +25,21 @@ const pickShape = (m: PropModel, lod: number, close: boolean) => (lod > 0 ? m.fa
 const scattered = new Set<PropKind>(SCATTER);
 const keyOf = (cx: number, cz: number) => `${cx},${cz}`;
 
+/** 땅의 삼각형을 [그대로 둘 것, 터널 구멍에 걸치는 것] 으로 나눈다. 구멍 속에 완전히 든 것은 버린다 */
+function splitByBore(index: ArrayLike<number>, bore: Float32Array): [number[], number[]] {
+  const plain: number[] = [];
+  const edge: number[] = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const tri = [index[i]!, index[i + 1]!, index[i + 2]!];
+    const d = tri.map((v) => bore[v * 2]!);
+    const h = tri.map((v) => bore[v * 2 + 1]!);
+    const [d0, d1, h0, h1] = [Math.min(...d), Math.max(...d), Math.min(...h), Math.max(...h)];
+    if (d0 > 7.55 || d1 < -7.55 || h0 > 7.6 || h1 < -0.05) plain.push(...tri);
+    else if (d0 < -7.5 || d1 > 7.5 || h0 < 0 || h1 > 7.5) edge.push(...tri);
+  }
+  return [plain, edge];
+}
+
 /** 차 주변 청크를 만들고, 멀어진 청크는 그래픽 메모리까지 비운다. */
 export class ChunkManager {
   readonly root = new THREE.Group();
@@ -36,6 +51,8 @@ export class ChunkManager {
   private readonly ready: ChunkData[] = [];
   private readonly ground = groundMaterial();
   private readonly road = roadMaterial();
+  private readonly groundTunnel = groundMaterial(true);
+  private readonly roadTunnel = roadMaterial(true);
   private readonly indices = LOD_CELLS.map((_, i) => new THREE.BufferAttribute(groundIndex(i), 1));
   private local: Terrain | null = null; // 일꾼을 못 쓸 때
   private epoch = 0;
@@ -165,11 +182,26 @@ export class ChunkManager {
       g.setAttribute('position', new THREE.BufferAttribute(data.ground.positions, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(data.ground.normals, 3));
       g.setAttribute('color', new THREE.BufferAttribute(data.ground.colors, 3));
-      g.setIndex(this.indices[data.detail]!);
-      const mesh = new THREE.Mesh(g, this.ground);
-      mesh.receiveShadow = true;
-      mesh.castShadow = data.lod === 0;
-      group.add(mesh);
+      const ground = (shape: THREE.BufferGeometry, material: THREE.Material) => {
+        const mesh = new THREE.Mesh(shape, material);
+        mesh.receiveShadow = true;
+        mesh.castShadow = data.lod === 0;
+        group.add(mesh);
+      };
+      const whole = this.indices[data.detail]!;
+      const { bore } = data.ground;
+      if (bore) {
+        // 구멍에 걸치는 삼각형만 구멍 내는 재질로 그린다. 그 재질은 가려진 곳을 건너뛰지 못해 느리다
+        const [plain, edge] = splitByBore(whole.array, bore);
+        if (edge.length) {
+          const cut = g.clone();
+          cut.setAttribute('bore', new THREE.BufferAttribute(bore, 2));
+          cut.setIndex(new THREE.BufferAttribute(new Uint16Array(edge), 1));
+          ground(cut, this.groundTunnel);
+        }
+        g.setIndex(new THREE.BufferAttribute(new Uint16Array(plain), 1));
+      } else g.setIndex(whole);
+      ground(g, this.ground);
     }
     if (data.road) {
       const g = new THREE.BufferGeometry();
@@ -177,7 +209,8 @@ export class ChunkManager {
       g.setAttribute('normal', new THREE.BufferAttribute(data.road.normals, 3));
       g.setAttribute('lane', new THREE.BufferAttribute(data.road.lane, 2));
       g.setIndex(new THREE.BufferAttribute(data.road.index, 1));
-      const mesh = new THREE.Mesh(g, this.road);
+      if (data.road.cover) g.setAttribute('cover', new THREE.BufferAttribute(data.road.cover, 2));
+      const mesh = new THREE.Mesh(g, data.road.cover ? this.roadTunnel : this.road);
       mesh.receiveShadow = true;
       group.add(mesh);
     }
@@ -251,7 +284,7 @@ export class ChunkManager {
         o.dispose(); // 모형은 모두가 나눠 쓰니 위치 정보만 비운다
       } else if (o instanceof THREE.Mesh) {
         const g = o.geometry as THREE.BufferGeometry;
-        if (o.material === this.ground) g.setIndex(null); // 같이 쓰는 삼각형 번호는 남겨 둔다
+        if (o.material === this.ground || o.material === this.groundTunnel) g.setIndex(null); // 같이 쓰는 삼각형 번호는 남겨 둔다
         g.dispose();
       }
     }
