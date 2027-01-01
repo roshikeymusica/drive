@@ -1,11 +1,12 @@
 import { Match, type Handlers, type MatchUi } from './match';
-import { formatTime } from './race';
+import { formatTime, type Race } from './race';
 import type { Records } from './records';
 
 /** 혼자 달려 내 최고 기록을 깨는 레이스 */
 export class TimeMatch extends Match {
   readonly id = 'time';
   protected readonly ranked = false;
+  protected readonly listed = false;
   /** 방금 세운 기록의 순위. 3위 안에 못 들었으면 null */
   private place: number | null = null;
 
@@ -31,10 +32,10 @@ export class TimeMatch extends Match {
     this.place = this.records.add(time, this.seed);
   }
 
-  protected resultText(time: number): [string, string] {
+  protected resultText(race: Race): [string, string] {
     const note = this.place === 1 ? '새로운 최고 기록이에요!'
       : this.place ? `내 기록 중 ${this.place}위예요`
         : `내 최고 기록은 ${formatTime(this.records.load()[0]!.time)} 이에요`;
-    return [formatTime(time), note];
+    return [formatTime(race.me.finish!), note];
   }
 }

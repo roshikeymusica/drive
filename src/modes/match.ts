@@ -18,6 +18,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 const RESULT_DELAY = 3.6; // 통과하고 나서 결과가 뜰 때까지 (초)
 const SKIP_AFTER = 0.6; // 운전하느라 누르던 키에 바로 넘어가지 않게 하는 시간
 const SLOW = 0.25; // 통과한 뒤의 느린 화면
+const PREPARE = 1500; // 상대가 결승선에서 이만큼 남으면 그 주변을 미리 만든다
 const GO = 0.9; // "출발!" 이 떠 있는 시간
 
 export interface Handlers {
@@ -82,6 +83,8 @@ export abstract class Match implements Play {
   abstract readonly id: ModeId;
   /** 순위를 겨루는 모드인지 */
   protected abstract readonly ranked: boolean;
+  /** 결과에 순위표를 보여 주는지 */
+  protected abstract readonly listed: boolean;
   /** 지금 맵의 시드 글자 */
   protected seed = '';
   readonly match = true;
@@ -117,6 +120,7 @@ export abstract class Match implements Play {
   private table: Standing[] | null = null;
   private pilot: Autopilot | null = null;
   private cam: FinishCam | null = null;
+  private goal: Pose | null = null;
 
   constructor(protected readonly ui: MatchUi, private readonly on: Handlers) {}
 
@@ -124,9 +128,14 @@ export abstract class Match implements Play {
   protected abstract showReady(): void;
   /** 결승선을 통과한 순간 한 번 */
   protected finished(_time: number): void {}
-  /** 완주했을 때 결과 화면의 큰 글자와 작은 글자 */
-  protected resultText(time: number): [string, string] {
-    return ['완주했어요', `기록 ${formatTime(time)}`];
+  /** 끝났을 때 결과 화면의 큰 글자와 작은 글자 */
+  protected abstract resultText(race: Race): [string, string];
+  protected gaveUpText(race: Race): [string, string] {
+    return ['포기했어요', `결승선까지 ${(race.remaining / 1000).toFixed(1)} km 남았어요`];
+  }
+
+  protected makeRace(course: Course): Race {
+    return new Race(course);
   }
 
   /** 상대 차들. 혼자 달리는 모드는 없다 */
@@ -148,7 +157,7 @@ export abstract class Match implements Play {
     return this.race?.phase === 'countdown' || this.race?.phase === 'racing';
   }
   get engine(): boolean {
-    return this.race !== null && this.race.phase !== 'ready' && this.race.me.stall === 0;
+    return this.race !== null && this.race.phase !== 'ready' && (this.focus?.racer ?? this.race.me).stall === 0;
   }
 
   get rate(): number {
@@ -157,8 +166,20 @@ export abstract class Match implements Play {
   get rivals(): readonly Rival[] {
     return this.field?.rivals ?? [];
   }
-  protected get rankNumber(): number {
-    return this.race!.rank;
+  /** 상대가 먼저 통과했으면 그 차를 찍는다 */
+  get focus(): Rival | null {
+    const race = this.race;
+    if (!race || race.phase !== 'done' || race.gaveUp) return null;
+    return this.winner;
+  }
+  /** Duel 에서 이긴 상대. 내가 이겼거나 아직이면 null */
+  protected get winner(): Rival | null {
+    return this.rivals.find((r) => r.racer === this.race?.winner) ?? null;
+  }
+  get ahead(): { x: number; z: number } | null {
+    const race = this.race;
+    if (!race?.duel || race.phase !== 'racing' || !this.rivals.some((r) => race.course.length - r.racer.dist < PREPARE)) return null;
+    return this.goal ??= race.course.spot(race.course.length, 0);
   }
 
   enter(): void {}
@@ -176,7 +197,7 @@ export abstract class Match implements Play {
     this.since = this.counted = this.lastRank = this.done = 0;
     this.pace = 1;
     this.skipped = false;
-    this.table = this.pilot = this.cam = null;
+    this.table = this.pilot = this.cam = this.goal = null;
   }
 
   private clear(): void {
@@ -206,7 +227,7 @@ export abstract class Match implements Play {
 
   /** 모두를 출발선에 세운다 */
   private lineUp(course: Course): void {
-    this.race = new Race(course);
+    this.race = this.makeRace(course);
     this.field = this.makeField(this.race, this.ground!);
   }
 
@@ -231,6 +252,7 @@ export abstract class Match implements Play {
     this.race!.step(dt, car, keys);
     const hit = this.field?.step(dt, car) ?? 0;
     if (hit > 1.5) this.on.onCrash(hit);
+    this.race!.settle();
     this.car = car;
     if (this.race!.phase !== 'done') return;
     this.table ??= this.standing();
@@ -241,7 +263,7 @@ export abstract class Match implements Play {
 
   private standing(): Standing[] {
     const race = this.race!;
-    if (!this.ranked) return [];
+    if (!this.listed) return [];
     return standings([
       { name: '나', racer: race.me, mine: true },
       ...this.rivals.map(({ name, racer }) => ({ name, racer, mine: false })),
@@ -327,9 +349,9 @@ export abstract class Match implements Play {
     }
     if (!race.gaveUp) {
       if (this.done === 0) {
-        this.finished(race.me.finish!);
+        if (race.me.finish !== null) this.finished(race.me.finish);
         document.body.dataset.screen = 'ending';
-        this.flash(this.count, this.resultText(race.me.finish!)[0]);
+        this.flash(this.count, this.resultText(race)[0]);
         this.notice.textContent = '아무 키나 누르면 넘어가요';
       }
       this.done += real;
@@ -339,9 +361,7 @@ export abstract class Match implements Play {
     this.count.textContent = '';
     this.hud.hidden = true;
     document.body.dataset.screen = 'result';
-    const [title, note] = race.gaveUp
-      ? ['포기했어요', `결승선까지 ${(race.remaining / 1000).toFixed(1)} km 남았어요`]
-      : this.resultText(race.me.finish!);
+    const [title, note] = race.gaveUp ? this.gaveUpText(race) : this.resultText(race);
     this.ui.openResult(title, note, this.table ?? [], [{ name: '다시 하기', run: () => { this.again = true; this.on.onMap(false); } }, ...this.more()]);
   }
 
@@ -360,6 +380,9 @@ export abstract class Match implements Play {
     }
     if (race?.phase !== 'done' || race.gaveUp) return 0;
     this.cam ??= new FinishCam(race.course, this.ground!, race.course.road.nearest(f.x, f.z, 60)?.d ?? 0);
-    return 1 + this.cam.shoot(camera, f, this.ui.result.shown, this.field?.cars());
+    const winner = this.focus;
+    const others = this.field?.cars(winner?.car) ?? [];
+    if (winner && this.car) others.push(this.car);
+    return 1 + this.cam.shoot(camera, f, this.ui.result.shown, others);
   }
 }

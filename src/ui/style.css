@@ -77,7 +77,7 @@ thead th { opacity: 0.65; font-size: 13px; }
 #standings .me { background: #fff4e62e; font-weight: 700; }
 [data-screen=ending] :is(#race-top, #rank) { display: none; }
 [data-screen=ending] #race-notice { top: auto; bottom: 36px; }
-[data-screen=ending] #count { top: 9%; }
+[data-screen=ending] #count { top: 9%; font-size: clamp(52px, 11vw, 120px); }
 @media (max-height: 640px) {
   #result #standings { margin-top: 8px; }
   #result #standings li { padding-block: 0; line-height: 1.45; }

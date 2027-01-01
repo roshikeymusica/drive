@@ -105,8 +105,10 @@ export class GrassField {
     t.mesh?.position.set(t.tx * GRASS_TILE - this.ox, 0, t.tz * GRASS_TILE - this.oz);
   }
 
-  update(x: number, z: number): void {
-    const far = (tx: number, tz: number) => Math.hypot((tx + 0.5) * GRASS_TILE - x, (tz + 0.5) * GRASS_TILE - z);
+  /** ahead 는 곧 화면이 옮겨 갈 곳. 거기에도 미리 심어 둔다 */
+  update(x: number, z: number, ahead: { x: number; z: number } | null = null): void {
+    const from = (c: { x: number; z: number }, tx: number, tz: number) => Math.hypot((tx + 0.5) * GRASS_TILE - c.x, (tz + 0.5) * GRASS_TILE - c.z);
+    const far = (tx: number, tz: number) => Math.min(from({ x, z }, tx, tz), ahead ? from(ahead, tx, tz) : Infinity);
     for (const [key, t] of this.tiles) {
       const d = far(t.tx, t.tz);
       if (d > this.range + GRASS_TILE * 2) this.remove(key);
@@ -123,15 +125,18 @@ export class GrassField {
     }
     if (this.pending.size >= (this.worker ? 4 : 1)) return;
     const r = Math.ceil(this.range / GRASS_TILE);
-    const mx = Math.floor(x / GRASS_TILE);
-    const mz = Math.floor(z / GRASS_TILE);
     let best: { tx: number; tz: number; d: number } | null = null;
-    for (let tz = mz - r; tz <= mz + r; tz++) {
-      for (let tx = mx - r; tx <= mx + r; tx++) {
-        const d = far(tx, tz);
-        const key = `${tx},${tz}`;
-        if (d > this.range + GRASS_TILE * 0.7 || this.tiles.has(key) || this.pending.has(key)) continue;
-        if (!best || d < best.d) best = { tx, tz, d };
+    for (const c of ahead ? [{ x, z }, ahead] : [{ x, z }]) {
+      if (best) break; // 지금 보이는 곳이 먼저
+      const mx = Math.floor(c.x / GRASS_TILE);
+      const mz = Math.floor(c.z / GRASS_TILE);
+      for (let tz = mz - r; tz <= mz + r; tz++) {
+        for (let tx = mx - r; tx <= mx + r; tx++) {
+          const d = from(c, tx, tz);
+          const key = `${tx},${tz}`;
+          if (d > this.range + GRASS_TILE * 0.7 || this.tiles.has(key) || this.pending.has(key)) continue;
+          if (!best || d < best.d) best = { tx, tz, d };
+        }
       }
     }
     if (!best) return;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SCATTER, CHUNK, type ChunkData, type Instances, type PropKind, type ScatterKind } from './gen/chunk';
 import { CLIFFS, TREES, isRock, isTree } from './gen/plants';
+import { SIGHT } from './chunkManager';
 import type { PropModel } from './props';
 
 /** 세밀함을 바꾸는 거리(m, 크기 1 기준): 세밀, 중간, 단순. 나무는 그 뒤로 그림 한 장(빌보드)이 된다 */
@@ -185,6 +186,7 @@ export class Scatter {
     for (const p of this.patches.values()) {
       const dx = p.x - ox;
       const dz = p.z - oz;
+      if (Math.hypot(dx + CHUNK / 2 - ex, dz + CHUNK / 2 - ez) > SIGHT) continue; // 미리 만들어 둔 곳
       // 청크가 통째로 화면 밖이면 그림자만 본다
       const seen = planes.every((q) => q.normal.x * (dx + CHUNK / 2) + q.normal.y * 60 + q.normal.z * (dz + CHUNK / 2) + q.constant > -260);
       const shaded = range > 0 && Math.hypot(dx + CHUNK / 2 - target.x, dz + CHUNK / 2 - target.z) < range * 1.5 + 260;

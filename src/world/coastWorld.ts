@@ -115,11 +115,11 @@ export class CoastWorld {
     this.lines.setOrigin(x, z);
   }
 
-  /** lx, lz 는 원점을 뺀 차 위치 */
-  update(carX: number, carZ: number, lx: number, y: number, lz: number, camera: THREE.Camera, dt: number): void {
+  /** lx, lz 는 원점을 뺀 차 위치. ahead 는 미리 만들어 둘 곳 */
+  update(carX: number, carZ: number, lx: number, y: number, lz: number, camera: THREE.Camera, dt: number, ahead: { x: number; z: number } | null = null): void {
     shared.uTime.value = (shared.uTime.value + dt) % 10000;
-    this.chunks.update(carX, carZ);
-    this.grass.update(carX, carZ);
+    this.chunks.update(carX, carZ, ahead);
+    this.grass.update(carX, carZ, ahead);
     this.sky.mesh.position.copy(camera.position);
     this.sea.group.position.set(lx, 0, lz);
 

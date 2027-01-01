@@ -10,6 +10,7 @@ import { Burst } from './fx/burst';
 import { BoostFx } from './fx/boostFx';
 import { TireFx } from './fx/tireFx';
 import { AiMatch } from './modes/aiMatch';
+import { DuelMatch } from './modes/duelMatch';
 import { Match, MatchUi, type Handlers } from './modes/match';
 import { Records } from './modes/records';
 import { TimeMatch } from './modes/timeMatch';
@@ -94,6 +95,8 @@ function start(): void {
   let car = createCar();
   let before = { ...car };
   const shown = { ...car };
+  /** 상대 차가 화면의 중심일 때 쓰는 그 차의 모습 */
+  const other = { ...car };
   /** 물에 빠진 뒤 지난 시간. 평소에는 null */
   let sinking: number | null = null;
 
@@ -238,6 +241,7 @@ function start(): void {
     onMain: () => goTitle(),
     onSound: (shot) => sound?.play(shot, 1),
     onCrash: (speed) => {
+      if (play.focus) return; // 화면 밖에서 부딪혔다
       const k = clamp(speed / 25, 0.1, 1);
       chase.kick(k * 0.8);
       if (crashTimer > 0) return; // 비비는 동안 소리가 겹치지 않게
@@ -250,6 +254,7 @@ function start(): void {
     free: new Free(),
     time: new TimeMatch(matchUi, forMatch, new Records()),
     ai: new AiMatch(matchUi, forMatch),
+    duel: new DuelMatch(matchUi, forMatch),
   };
   let play: Play = title;
   /** map 은 맵을 새로 까는 일. 없으면 지금 맵에서 이어 간다 */
@@ -324,12 +329,12 @@ function start(): void {
 
   // 파도 소리: 바다까지의 거리를 가끔만 다시 잰다
   let sea = 0;
-  const listenSea = () => {
+  const listenSea = (at: { x: number; y: number; z: number }) => {
     let shore = 320;
     for (let d = 15; d < 320; d += 20) {
-      if (ground.terrain.natural(shown.x - d, shown.z) < 0.5) { shore = d; break; }
+      if (ground.terrain.natural(at.x - d, at.z) < 0.5) { shore = d; break; }
     }
-    sea = Math.exp(-shore / 130) * Math.exp(-Math.max(shown.y, 0) / 45);
+    sea = Math.exp(-shore / 130) * Math.exp(-Math.max(at.y, 0) / 45);
   };
 
   const speedText = $('#speed b');
@@ -373,8 +378,12 @@ function start(): void {
       fade.style.opacity = String(s < SINK_MOVE ? smoothstep(SINK_FADE, SINK_MOVE - 0.05, s) : 1 - smoothstep(SINK_MOVE + 0.1, SINK_END, s));
     }
     interpolateCar(shown, before, car, alpha);
+    // 카메라, 땅, 그림자, 바다, 소리는 모두 이 차를 따라간다
+    const focus = play.focus ?? null;
+    if (focus) interpolateCar(other, focus.before, focus.car, alpha);
+    const center = focus ? other : shown;
 
-    origin.update(shown.x, shown.z, (dx, dz) => {
+    origin.update(center.x, center.z, (dx, dz) => {
       tires.shift(dx, dz);
       burst.shift(dx, dz);
       boostFx.shift(dx, dz);
@@ -386,8 +395,10 @@ function start(): void {
     const pz = shown.z - origin.z;
     visual.root.position.set(px, shown.y, pz);
     visual.update(shown, keys.brake > 0 || keys.handbrake, tune, dt);
-    const speed = Math.hypot(shown.vx, shown.vz);
-    const view: Frame = { x: shown.x, z: shown.z, px, y: shown.y, pz, speed, dt, real: paused ? 0 : real };
+    const speed = Math.hypot(center.vx, center.vz);
+    const cx = center.x - origin.x;
+    const cz = center.z - origin.z;
+    const view: Frame = { x: center.x, z: center.z, px: cx, y: center.y, pz: cz, speed, dt, real: paused ? 0 : real };
     play.update(view);
     const shot = play.shoot?.(chase.camera, view) ?? 0;
     if (shot !== staged) {
@@ -401,7 +412,7 @@ function start(): void {
     boostFx.update(shown.boost > 0, visual.body.matrixWorld, chase.camera, dt);
     fleet.update(play.rivals ?? [], alpha, origin, chase.camera, tune, dt);
     crashTimer -= dt;
-    const room = ground.indoors(shown.x, shown.z, shown.y);
+    const room = ground.indoors(center.x, center.z, center.y);
     indoor.uIndoor.value.set((room?.x ?? 0) - origin.x, room?.y ?? 0, (room?.z ?? 0) - origin.z, room?.dark ?? 0);
     for (const fx of [tires, burst]) fx.setViewport(renderer.domElement.height * auto.scale, chase.camera.fov);
     tires.update(shown, px, pz, keys.handbrake, dt, floor);
@@ -413,7 +424,7 @@ function start(): void {
     }
     burst.update(dt);
     world.wreckage.update(dt, (x, z) => ground.height(x, z, car.y));
-    world.update(shown.x, shown.z, px, shown.y, pz, chase.camera, real);
+    world.update(center.x, center.z, cx, center.y, cz, chase.camera, real, play.ahead);
     if (waiting) {
       const p = world.chunks.progress(shown.x, shown.z, 700);
       loadingText.textContent = `${Math.round(p * (modelsReady ? 100 : 99))}%`;
@@ -430,9 +441,9 @@ function start(): void {
       sound.setVolumes({ master: quiet ? 0 : settings.volume, engine: play.engine ? settings.engine : 0, ambience: settings.ambience });
       const look = chase.camera.matrixWorld.elements;
       sound.update({
-        speed, topSpeed: tune.topSpeed, throttle: keys.throttle,
-        slide: clamp((Math.abs(shown.slip) - 0.08) / 0.55, 0, 1) * clamp((speed - 3) / 8, 0, 1),
-        paved: shown.paved, grounded: shown.grounded, scrape: shown.scrape, boost: shown.boost > 0 ? 1 : 0, rate,
+        speed, topSpeed: tune.topSpeed, throttle: focus ? (focus.braking ? 0 : 0.8) : keys.throttle,
+        slide: clamp((Math.abs(center.slip) - 0.08) / 0.55, 0, 1) * clamp((speed - 3) / 8, 0, 1),
+        paved: center.paved, grounded: center.grounded, scrape: center.scrape, boost: center.boost > 0 ? 1 : 0, rate,
         sea, seaPan: -look[0]!, // 바다는 -X 쪽. 카메라 오른쪽 방향과 비교한다
         underwater: sinking !== null && sinking < SINK_MOVE,
       }, dt);
@@ -442,7 +453,7 @@ function start(): void {
     if (real > 0) fps += (1 / real - fps) * 0.05;
     if ((statTimer += real) > 0.25) {
       statTimer = 0;
-      listenSea();
+      listenSea(center);
       Object.assign(panel.stats, {
         fps: Math.round(fps), slip: Math.round(shown.slip / DEG), chunks: world.chunks.stats.loaded,
         size: pipeline.size, km: Math.round(shown.z / 100) / 10,

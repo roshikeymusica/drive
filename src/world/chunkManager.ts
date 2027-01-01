@@ -13,8 +13,12 @@ export const VIEW = 1900; // 이 거리까지 만든다
 const LOD_RANGE = [380, 820, 1350] as const;
 const CLOSE = 230; // 세밀한 모형은 이 안의 청크에만 쓴다 (청크 중심까지의 거리라 차에서 50m 안쪽은 늘 세밀하다)
 const MARGIN = 45; // 경계에서 왔다 갔다 할 때 다시 만들지 않도록 두는 여유
+/** 이보다 먼 청크는 미리 만들어 둔 것이라 그리지 않는다 */
+export const SIGHT = VIEW + CHUNK * 1.5;
 const PER_FRAME = 2; // 한 프레임에 화면에 올리는 청크 수
 const IN_FLIGHT = 2; // 일꾼 하나에 미리 맡겨 두는 일
+
+interface Spot { x: number; z: number }
 
 interface Loaded {
   lod: number;
@@ -124,19 +128,23 @@ export class ChunkManager {
     return pick(dist);
   }
 
-  update(x: number, z: number): void {
+  /** ahead 는 곧 화면이 옮겨 갈 곳. 그 주변도 미리 만들어 둔다 */
+  update(x: number, z: number, ahead: Spot | null = null): void {
+    const centers = ahead ? [{ x, z }, ahead] : [{ x, z }];
+    const nearest = (cx: number, cz: number) => Math.min(...centers.map((c) => ChunkManager.distance(cx, cz, c.x, c.z)));
     for (const key of [...this.loaded.keys()]) {
       const [cx, cz] = key.split(',').map(Number) as [number, number];
-      const dist = ChunkManager.distance(cx, cz, x, z);
+      const dist = nearest(cx, cz);
       if (dist > VIEW + CHUNK) this.unload(key);
       const c = this.loaded.get(key);
+      if (c?.group) c.group.visible = ChunkManager.distance(cx, cz, x, z) < SIGHT;
       if (c?.group && c.lod === 0 && dist < CLOSE !== c.close && Math.abs(dist - CLOSE) > 8) this.dress(c, dist < CLOSE);
     }
 
     for (let n = 0; n < PER_FRAME && this.ready.length; n++) {
       const data = this.ready.shift()!;
       this.pending.delete(keyOf(data.cx, data.cz));
-      if (ChunkManager.distance(data.cx, data.cz, x, z) < VIEW + CHUNK) this.show(data);
+      if (nearest(data.cx, data.cz) < VIEW + CHUNK) this.show(data);
       else n--;
     }
 
@@ -146,21 +154,25 @@ export class ChunkManager {
     if (room === 0) return;
     const jobs: { cx: number; cz: number; lod: number; rank: number }[] = [];
     const r = Math.ceil(VIEW / CHUNK);
-    const mx = Math.floor(x / CHUNK);
-    const mz = Math.floor(z / CHUNK);
-    for (let cz = mz - r; cz <= mz + r; cz++) {
-      for (let cx = mx - r; cx <= mx + r; cx++) {
-        const dist = ChunkManager.distance(cx, cz, x, z);
-        if (dist > VIEW) continue;
-        const key = keyOf(cx, cz);
-        if (this.pending.has(key)) continue;
-        const have = this.loaded.get(key);
-        const lod = this.wantedLod(dist, have?.lod);
-        if (have && (have.lod === lod || !have.group)) continue;
-        // 아예 비어 있는 곳이 먼저, 세밀함만 바꾸는 건 나중
-        jobs.push({ cx, cz, lod, rank: dist + (have ? 500 : 0) });
+    const checked = new Set<string>();
+    centers.forEach((c, i) => {
+      const mx = Math.floor(c.x / CHUNK);
+      const mz = Math.floor(c.z / CHUNK);
+      for (let cz = mz - r; cz <= mz + r; cz++) {
+        for (let cx = mx - r; cx <= mx + r; cx++) {
+          const dist = nearest(cx, cz);
+          const key = keyOf(cx, cz);
+          if (dist > VIEW || checked.has(key)) continue;
+          checked.add(key);
+          if (this.pending.has(key)) continue;
+          const have = this.loaded.get(key);
+          const lod = this.wantedLod(dist, have?.lod);
+          if (have && (have.lod === lod || !have.group)) continue;
+          // 아예 비어 있는 곳이 먼저, 세밀함만 바꾸는 건 나중, 미리 만드는 곳은 더 나중
+          jobs.push({ cx, cz, lod, rank: dist + (have ? 500 : 0) + i * 1000 });
+        }
       }
-    }
+    });
     jobs.sort((a, b) => a.rank - b.rank);
     for (const job of jobs.slice(0, room)) this.request(job);
   }

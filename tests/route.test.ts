@@ -23,8 +23,8 @@ describe('주소로 여는 화면', () => {
     vi.unstubAllEnvs();
     expect(built.readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'play', mode: 'ai', seed: 'abc' });
   });
-  it('아직 없는 모드의 주소는 메인 화면에서 준비 중이라고 알린다', () => {
-    expect(readRoute('?mode=duel&room=x')).toEqual({ screen: 'title', soon: 'duel' });
+  it('Duel Match 주소는 그 준비 화면으로 간다', () => {
+    expect(readRoute('?mode=duel&seed=abc')).toEqual({ screen: 'play', mode: 'duel', seed: 'abc' });
   });
 });
 

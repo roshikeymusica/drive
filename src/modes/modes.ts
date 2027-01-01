@@ -19,12 +19,12 @@ export const MODES: readonly ModeInfo[] = [
   { id: 'free', name: 'Free', about: '노을 지는 길을 마음껏 달려요', ready: true },
   { id: 'time', name: 'Time Match', about: '혼자 달려 내 최고 기록을 깨요', ready: true },
   { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: true },
-  { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: false, tag: '준비 중' },
+  { id: 'duel', name: 'Duel Match', about: 'AI 한 대와 일대일로 겨뤄요', ready: true },
 ];
 
 export const IDLE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
-/** 한 프레임 동안 모드가 알아야 하는 것. x, z 는 차의 자리, px, pz 는 거기서 원점을 뺀 화면용 좌표 */
+/** 한 프레임 동안 모드가 알아야 하는 것. x, z 는 화면 중심인 차의 자리, px, pz 는 거기서 원점을 뺀 화면용 좌표 */
 export interface Frame {
   x: number;
   z: number;
@@ -53,6 +53,10 @@ export interface Play {
   readonly rate?: number;
   /** 같이 달리는 상대 차들 */
   readonly rivals?: readonly Rival[];
+  /** 화면의 중심이 되는 상대 차. 없으면 내 차 */
+  readonly focus?: Rival | null;
+  /** 곧 화면이 옮겨 갈 수 있어서 미리 만들어 둘 곳 */
+  readonly ahead?: { x: number; z: number } | null;
   enter(): void;
   leave(): void;
   /** 새 맵이 깔렸을 때. 차를 놓을 자리를 돌려주면 거기서 시작한다 */

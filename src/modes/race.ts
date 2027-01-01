@@ -77,17 +77,21 @@ export class Race {
   readonly me: Racer;
   readonly racers: Racer[];
 
-  constructor(readonly course: Course) {
+  /** Duel 의 승자. 누구든 먼저 통과하거나, 내가 포기하면 정해진다 */
+  winner: Racer | null = null;
+
+  /** duel 이면 둘이 맨 앞줄에 나란히 서고, 먼저 통과한 차가 나오는 순간 끝난다 */
+  constructor(readonly course: Course, readonly duel = false) {
     this.me = new Racer(course);
     this.racers = [this.me];
   }
 
-  /** 내 출발 자리: 맨 뒷줄 가운데 */
+  /** 내 출발 자리: 맨 뒷줄 가운데, Duel 은 맨 앞줄 가운데 */
   get slot(): Pose {
     return this.course.grid(this.slotIndex);
   }
   get slotIndex(): number {
-    return RACE.columns * (RACE.rows - 1) + 1;
+    return this.duel ? 1 : RACE.columns * (RACE.rows - 1) + 1;
   }
 
   /** 상대 차 한 대를 더한다 */
@@ -116,6 +120,7 @@ export class Race {
     this.left = RACE.countdown;
     this.time = 0;
     this.gaveUp = false;
+    this.winner = null;
     this.me.place(car);
   }
 
@@ -145,6 +150,14 @@ export class Race {
     if (this.phase !== 'racing' && this.phase !== 'countdown') return;
     this.gaveUp = true;
     this.phase = 'done';
+    if (this.duel) this.winner = this.racers.find((r) => r !== this.me) ?? null;
+  }
+
+  /** 모든 차를 한 번씩 계산한 뒤에 부른다. 같은 계산에서 둘 다 들어오면 기록으로 가린다 */
+  settle(): void {
+    if (!this.duel || this.winner || (this.phase !== 'racing' && this.phase !== 'done')) return;
+    for (const r of this.racers) if (r.finish !== null && (!this.winner || ahead(r, this.winner))) this.winner = r;
+    if (this.winner) this.phase = 'done';
   }
 
   /** 지금 낼 수 있는 입력만 남긴다. 포기한 차는 그 자리에 선다 */
