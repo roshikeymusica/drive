@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Drive</title>
+    <!-- GitHub Pages 는 /drive/ 아래에 없는 주소가 들어오면 이 파일을 보여 준다. 바로 게임으로 보낸다. -->
+    <script>
+      // replace 를 써야 뒤로 가기를 눌렀을 때 없는 주소로 되돌아오지 않는다. ?seed= 값은 그대로 넘긴다.
+      if (location.pathname !== '/drive/') location.replace('/drive/' + location.search);
+    </script>
+    <noscript><meta http-equiv="refresh" content="0; url=/drive/" /></noscript>
+    <style>
+      body { display: grid; place-content: center; min-height: 100vh; margin: 0; background: #2b2233; color: #fff4e6; font: 18px/1.5 system-ui, sans-serif; }
+      a { color: #ffb884; }
+    </style>
+  </head>
+  <body><a href="/drive/">게임으로 이동</a></body>
+</html>
