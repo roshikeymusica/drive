@@ -19,7 +19,7 @@ export const MODES: readonly ModeInfo[] = [
   { id: 'free', name: 'Free', about: '노을 지는 길을 마음껏 달려요', ready: true },
   { id: 'time', name: 'Time Match', about: '혼자 달려 내 최고 기록을 깨요', ready: true },
   { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: true },
-  { id: 'duel', name: 'Duel Match', about: 'AI 한 대와 일대일로 겨뤄요', ready: true },
+  { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: true },
 ];
 
 export const IDLE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -35,6 +35,10 @@ export interface Frame {
   dt: number;
   /** 느린 화면에서도 그대로 흐르는 시간. dt 는 그만큼 느려진다 */
   real: number;
+  /** 이 프레임의 시각 (ms) */
+  now: number;
+  /** 물리 상태가 그 시각보다 얼마나 앞의 것인지 (초) */
+  behind: number;
 }
 
 /**
@@ -49,6 +53,8 @@ export interface Play {
   readonly drive: boolean;
   /** 엔진 소리가 나는지 */
   readonly engine: boolean;
+  /** 메뉴를 열어도 멈추지 않는지 */
+  readonly live?: boolean;
   /** 시간이 흐르는 빠르기. 없으면 1 */
   readonly rate?: number;
   /** 같이 달리는 상대 차들 */
@@ -61,6 +67,8 @@ export interface Play {
   leave(): void;
   /** 새 맵이 깔렸을 때. 차를 놓을 자리를 돌려주면 거기서 시작한다 */
   mapped?(course: Course, seed: string, ground: Ground): Pose;
+  /** 맵을 다 불러왔을 때 */
+  ready?(): void;
   /** 누른 키 가운데 지금 쓸 수 있는 것만 남긴다 */
   control(keys: CarInput, car: CarState): CarInput;
   /** 물리 계산 한 번(1/120초)마다. 맵을 불러오는 동안에는 부르지 않는다 */

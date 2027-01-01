@@ -81,17 +81,17 @@ export class Race {
   winner: Racer | null = null;
 
   /** duel 이면 둘이 맨 앞줄에 나란히 서고, 먼저 통과한 차가 나오는 순간 끝난다 */
-  constructor(readonly course: Course, readonly duel = false) {
+  constructor(readonly course: Course, readonly duel = false, private readonly seat = 1) {
     this.me = new Racer(course);
     this.racers = [this.me];
   }
 
-  /** 내 출발 자리: 맨 뒷줄 가운데, Duel 은 맨 앞줄 가운데 */
+  /** 내 출발 자리: 맨 뒷줄 가운데, Duel 은 맨 앞줄 가운데(seat 1)나 왼쪽(seat 0) */
   get slot(): Pose {
     return this.course.grid(this.slotIndex);
   }
   get slotIndex(): number {
-    return this.duel ? 1 : RACE.columns * (RACE.rows - 1) + 1;
+    return this.duel ? this.seat : RACE.columns * (RACE.rows - 1) + 1;
   }
 
   /** 상대 차 한 대를 더한다 */
@@ -151,6 +151,13 @@ export class Race {
     this.gaveUp = true;
     this.phase = 'done';
     if (this.duel) this.winner = this.racers.find((r) => r !== this.me) ?? null;
+  }
+
+  /** 연결이 끊겨 승자 없이 끝낸다 */
+  abort(): void {
+    this.gaveUp = true;
+    this.winner = null;
+    this.phase = 'done';
   }
 
   /** 모든 차를 한 번씩 계산한 뒤에 부른다. 같은 계산에서 둘 다 들어오면 기록으로 가린다 */

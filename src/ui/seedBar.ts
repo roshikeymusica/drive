@@ -7,12 +7,15 @@ export function randomSeed(): string {
   return [...crypto.getRandomValues(new Uint32Array(6))].map((n) => letters[n % letters.length]).join('');
 }
 
-function shareLink(mode: ModeId, seed: string): string {
+/** 친구에게 보내는 방 링크 */
+export const roomLink = (code: string): string => shareLink('duel', '', code);
+
+function shareLink(mode: ModeId, seed: string, room: string | null = null): string {
   // 확인용 한 파일짜리로 볼 때는 정식 주소로 링크를 만든다
   const url = new URL(import.meta.env.MODE === 'preview' ? 'https://roshikey.com/drive/' : location.href);
   url.search = '';
   url.hash = '';
-  return addressOf(url.href, { mode, seed });
+  return addressOf(url.href, { mode, seed, room });
 }
 
 /** 시드 입력, 랜덤 시드, 링크 복사. 달리는 동안에는 주소도 지금 모드와 시드에 맞춘다. */
@@ -21,6 +24,7 @@ export class SeedBar {
   private readonly copy = document.querySelector<HTMLButtonElement>('#seed-copy')!;
   private seed = '';
   private mode: ModeId | null = null;
+  private room: string | null = null;
 
   constructor(private readonly onChange: (seed: string) => void) {
     document.querySelector('#seed')!.addEventListener('submit', (e) => {
@@ -60,10 +64,11 @@ export class SeedBar {
   }
 
   /** 주소를 지금 화면에 맞춘다. 메인 화면(null)에서는 시드를 적지 않아 새로고침해도 메인에 남는다 */
-  showAddress(mode: ModeId | null): void {
+  showAddress(mode: ModeId | null, room: string | null = this.room): void {
     this.mode = mode;
+    this.room = mode && room;
     try {
-      history.replaceState(null, '', addressOf(location.href, mode && { mode, seed: this.seed }));
+      history.replaceState(null, '', addressOf(location.href, mode && { mode, seed: this.seed, room: this.room }));
     } catch { /* 주소를 못 바꾸는 곳에서도 게임은 된다 */ }
   }
 }

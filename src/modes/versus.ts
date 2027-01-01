@@ -19,6 +19,11 @@ export abstract class Versus extends Match {
   /** 마지막에 고른 난이도. 다시 하기에서도 그대로 쓴다 */
   private level: Level = 'normal';
 
+  /** 난이도 위에 놓는 버튼 */
+  protected first(): Choice[] {
+    return [];
+  }
+
   protected get levelName(): string {
     return LEVELS[this.level].name;
   }
@@ -28,8 +33,9 @@ export abstract class Versus extends Match {
       name: LEVELS[level].name,
       run: () => { this.level = level; this.start(); },
     }));
+    const first = this.first();
     this.ui.openReady(this.title, `${this.about}. R 로 복귀하면 1초 동안 시동이 꺼져요`,
-      [...starts, ...this.more()], null, ORDER.indexOf(this.level));
+      [...first, ...starts, ...this.more()], null, first.length + ORDER.indexOf(this.level));
   }
 
   protected makeField(race: Race, ground: Ground): Field {

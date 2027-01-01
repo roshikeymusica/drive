@@ -13,17 +13,28 @@ export interface Rival {
   readonly name: string;
   readonly color: readonly [number, number, number];
   readonly racer: Racer;
-  readonly driver: Driver;
   car: CarState;
   before: CarState;
   braking: boolean;
+}
+interface AiRival extends Rival { readonly driver: Driver }
+
+/** 같이 달리는 상대들. AI 일 수도, 친구일 수도 있다 */
+export interface Rivals {
+  readonly rivals: readonly Rival[];
+  readonly track: Track;
+  /** me 는 플레이어의 차. 다른 차와 부딪히면 여기서 밀린다. 내가 부딪힌 빠르기를 돌려준다 */
+  step(dt: number, me: CarState): number;
+  /** 그 근처를 달리는 상대 차들 */
+  near(s: number): Seen[];
+  cars(except?: CarState): CarState[];
 }
 
 const HANDBRAKE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 
 /** AI 차들. 화면과 무관해서 그대로 테스트한다. 아무리 멀리 있어도 똑같은 물리로 달린다 */
-export class Field {
-  readonly rivals: readonly Rival[];
+export class Field implements Rivals {
+  readonly rivals: readonly AiRival[];
   readonly track: Track;
   private readonly keys: CarInput[];
   private readonly slow: number[];
@@ -38,7 +49,7 @@ export class Field {
     this.track = new Track(race.course);
     const order = DRIVERS.map((who, i) => ({ who, at: hash(seed, i, 0, 905) })).sort((a, b) => a.at - b.at);
     const mine = race.slotIndex;
-    this.rivals = Array.from({ length: count }, (_, i): Rival => {
+    this.rivals = Array.from({ length: count }, (_, i): AiRival => {
       const pose = race.course.grid(i < mine ? i : i + 1);
       const racer = race.join();
       const car = this.put(pose);
@@ -55,7 +66,6 @@ export class Field {
     return { ...createCar(p.x, p.z, p.heading), y: this.ground.height(p.x, p.z) };
   }
 
-  /** me 는 플레이어의 차. 다른 차와 부딪히면 여기서 밀린다. 내가 부딪힌 빠르기를 돌려준다 */
   step(dt: number, me: CarState): number {
     const { race, rivals, seen, t, ground } = this;
     const go = race.phase === 'racing' || race.phase === 'done';
@@ -80,13 +90,12 @@ export class Field {
     return this.collide(me);
   }
 
-  /** 그 근처를 달리는 상대 차들 */
   near(s: number): Seen[] {
     return this.seen.filter((o, i) => i > 0 && Math.abs(o.s - s) < 160);
   }
 
   /** 막히거나 거꾸로 선 차는 플레이어의 R 과 같은 규칙으로 복귀한다 */
-  private rescue(r: Rival, i: number, dt: number, me: CarState): void {
+  private rescue(r: AiRival, i: number, dt: number, me: CarState): void {
     const lost = r.racer.finish === null && r.racer.stall === 0 && this.seen[i + 1]!.v < 3;
     this.slow[i] = lost ? this.slow[i]! + dt : 0;
     if (this.slow[i]! < AI.stuck) return;

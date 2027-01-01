@@ -95,7 +95,7 @@ describe('통과한 뒤', () => {
         if (tick++ % 2) return;
         cam ??= new FinishCam(race.course, ground, d);
         const ox = 64;
-        const shot = cam.shoot(camera, { x: car.x, z: car.z, px: car.x - ox, pz: car.z - ox, y: car.y, speed: 0, dt: DT * 2, real: real * 2 }, time > 3.6, field!.cars());
+        const shot = cam.shoot(camera, { x: car.x, z: car.z, px: car.x - ox, pz: car.z - ox, y: car.y, speed: 0, dt: DT * 2, real: real * 2, now: 0, behind: 0 }, time > 3.6, field!.cars());
         if (shot === 2) for (const o of field!.cars()) if (Math.hypot(o.x - camera.position.x - ox, o.z - camera.position.z - ox) < 1) expect(camera.position.y - o.y, name).toBeGreaterThan(1.35);
         const x = camera.position.x + ox;
         const z = camera.position.z + ox;

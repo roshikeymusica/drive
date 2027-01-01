@@ -20,7 +20,7 @@ export class Picker {
   constructor(private readonly root: HTMLElement) {
     // 빈 곳을 눌러도 고르던 버튼에서 벗어나지 않는다
     root.addEventListener('pointerdown', (e) => {
-      if (!(e.target as Element).closest('button')) {
+      if (!(e.target as Element).closest('button, input, label')) {
         e.preventDefault();
         window.focus();
         this.focus(this.at);

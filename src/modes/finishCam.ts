@@ -20,8 +20,9 @@ export class FinishCam {
   private aside = 0;
   private lift = 0;
 
-  /** d 는 통과한 차가 길 가운데에서 왼쪽으로 떨어진 거리 */
-  constructor(private readonly course: Course, private readonly ground: Ground, d: number) {
+  /** crossed 가 false 면(상대가 포기했을 때) 결승선 장면은 건너뛴다. d 는 통과한 차가 길 가운데에서 왼쪽으로 떨어진 거리 */
+  constructor(private readonly course: Course, private readonly ground: Ground, d: number, crossed = true) {
+    if (!crossed) this.time = LINE;
     this.side = this.near = d > 0 ? -1 : 1;
   }
 

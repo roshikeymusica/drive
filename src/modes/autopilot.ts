@@ -2,7 +2,7 @@ import { AI } from '../config/ai';
 import { defaultTuning } from '../config/tuning';
 import type { CarInput, CarState } from '../vehicle/physics';
 import { Driver } from './driver';
-import type { Field } from './field';
+import type { Rivals } from './field';
 import type { Race } from './race';
 import { Track } from './track';
 
@@ -13,7 +13,7 @@ export class Autopilot {
   private readonly driver: Driver;
   private tick = 0;
 
-  constructor(private readonly race: Race, private readonly field: Field | null, car: CarState, seed: number) {
+  constructor(private readonly race: Race, private readonly field: Rivals | null, car: CarState, seed: number) {
     this.track = field?.track ?? new Track(race.course);
     this.driver = new Driver(seed, AI.count, 'normal', this.track, defaultTuning(), this.track.aside(race.me.dist, car.x, car.z));
   }

@@ -12,6 +12,8 @@ interface Handlers {
   onTuning: () => void;
   onGiveUp: () => void;
   onMain: () => void;
+  /** 메뉴를 열어도 게임이 멈추지 않는지 */
+  isLive: () => boolean;
 }
 
 /** Esc 메뉴. 열려 있는 동안 차는 멈춰 있고 바다와 풀만 움직인다. */
@@ -83,6 +85,9 @@ export class Menu {
   /** pad 면 게임패드로 연 것이라 지금 고른 버튼을 눈에 띄게 한다 */
   open(pad = false): void {
     if (this.dialog.open) return;
+    const live = this.on.isLive();
+    this.dialog.classList.toggle('live', live); // 친구와 달리는 중에는 맵을 바꿀 수 없다
+    $('#menu-title').textContent = live ? '메뉴 (게임은 계속돼요)' : '잠시 멈춤';
     this.dialog.classList.remove('pad');
     this.dialog.showModal();
     if (pad) this.focus.open($('#menu-resume'));

@@ -26,6 +26,10 @@ describe('주소로 여는 화면', () => {
   it('Duel Match 주소는 그 준비 화면으로 간다', () => {
     expect(readRoute('?mode=duel&seed=abc')).toEqual({ screen: 'play', mode: 'duel', seed: 'abc' });
   });
+  it('친구가 보낸 방 링크는 그 방으로 간다. 다른 모드에서는 방을 보지 않는다', () => {
+    expect(readRoute('?mode=duel&room=abc')).toEqual({ screen: 'play', mode: 'duel', seed: null, room: 'abc' });
+    expect(readRoute('?mode=ai&room=abc')).not.toHaveProperty('room');
+  });
 });
 
 describe('화면에 맞는 주소', () => {
@@ -36,5 +40,8 @@ describe('화면에 맞는 주소', () => {
   it('Free 는 시드만, AI Match 는 모드도 남긴다', () => {
     expect(addressOf(at, { mode: 'free', seed: 'abc' })).toBe('https://roshikey.com/drive/?seed=abc');
     expect(addressOf(at, { mode: 'ai', seed: 'abc' })).toBe('https://roshikey.com/drive/?mode=ai&seed=abc');
+  });
+  it('친구 방에는 시드 대신 방 코드만 남긴다', () => {
+    expect(addressOf(at, { mode: 'duel', seed: 'abc', room: 'code' })).toBe('https://roshikey.com/drive/?mode=duel&room=code');
   });
 });

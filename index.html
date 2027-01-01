@@ -35,7 +35,7 @@
           <button id="menu-giveup" type="button">포기하기</button>
           <button id="menu-main" type="button">메인으로</button>
         </header>
-        <section>
+        <section id="menu-map">
           <h2>맵</h2>
           <form id="seed" autocomplete="off">
             <label for="seed-input">시드</label>
@@ -90,6 +90,11 @@
     <main id="ready" class="screen" hidden>
       <h1></h1>
       <p id="ready-about"></p>
+      <section id="friend" hidden>
+        <label id="friend-form">내 이름 <input id="friend-name" type="text" placeholder="익명" autocomplete="off" spellcheck="false" /></label>
+        <ul id="friend-people" aria-label="방에 있는 사람" hidden></ul>
+        <p id="friend-note" role="status"></p>
+      </section>
       <section id="records" aria-label="내 최고 기록" hidden>
         <h2>내 최고 기록</h2>
         <p>아직 기록이 없어요</p>

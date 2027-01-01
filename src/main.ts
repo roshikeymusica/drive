@@ -11,6 +11,7 @@ import { BoostFx } from './fx/boostFx';
 import { TireFx } from './fx/tireFx';
 import { AiMatch } from './modes/aiMatch';
 import { DuelMatch } from './modes/duelMatch';
+import { FriendMatch } from './modes/friendMatch';
 import { Match, MatchUi, type Handlers } from './modes/match';
 import { Records } from './modes/records';
 import { TimeMatch } from './modes/timeMatch';
@@ -181,6 +182,7 @@ function start(): void {
     onTuning: togglePanel,
     onGiveUp: () => { if (play instanceof Match) play.giveUp(); },
     onMain: () => goTitle(),
+    isLive: () => !!play.live,
   });
   input.onReset = recover;
   input.onTogglePanel = togglePanel;
@@ -239,6 +241,12 @@ function start(): void {
   const forMatch: Handlers = {
     onMap: (fresh) => (fresh ? seedBar.set(randomSeed()) : seedBar.again()),
     onMain: () => goTitle(),
+    onSeed: (seed) => seedBar.set(seed),
+    onFriend: () => playFriend(null, () => seedBar.again()),
+    onAi: () => {
+      startMode('duel');
+      seedBar.showAddress('duel', null);
+    },
     onSound: (shot) => sound?.play(shot, 1),
     onCrash: (speed) => {
       if (play.focus) return; // 화면 밖에서 부딪혔다
@@ -256,6 +264,7 @@ function start(): void {
     ai: new AiMatch(matchUi, forMatch),
     duel: new DuelMatch(matchUi, forMatch),
   };
+  const friend = new FriendMatch(matchUi, forMatch);
   let play: Play = title;
   /** map 은 맵을 새로 까는 일. 없으면 지금 맵에서 이어 간다 */
   const enter = (next: Play, map?: () => void) => {
@@ -270,13 +279,20 @@ function start(): void {
     // 레이스 맵은 가드레일이 달라서 다시 깔아야 한다
     enter(next, next.match ? () => seedBar.again() : undefined);
   };
+  /** room 이 있으면 그 방에 참가하고, 없으면 방을 만드는 화면으로 간다 */
+  const playFriend = (room: string | null, map: () => void) => {
+    friend.invite(room);
+    enter(friend, map);
+    seedBar.showAddress('duel', room);
+  };
   /** 메인으로 돌아갈 때마다 새 맵을 깔아 둔다. Free 를 누르면 그 맵에서 바로 달린다 */
   const goTitle = () => {
     panel.hide();
     seedBar.showAddress(null);
     enter(title, () => seedBar.set(randomSeed()));
   };
-  if (route.screen === 'play') {
+  if (route.screen === 'play' && route.room) playFriend(route.room, () => seedBar.set(firstSeed));
+  else if (route.screen === 'play') {
     enter(modes[route.mode]!, () => seedBar.set(firstSeed));
     seedBar.showAddress(route.mode);
   } else {
@@ -349,13 +365,15 @@ function start(): void {
     const raw = (now - last) / 1000;
     const real = Math.min(raw, 0.1);
     last = now;
-    const paused = menu.isOpen;
-    input.enabled = play.drive && !paused;
+    if (menu.isOpen && !play.drive) menu.close(); // 메뉴를 보는 사이에 친구가 먼저 들어왔다
+    const opened = menu.isOpen;
+    const paused = opened && !play.live;
+    input.enabled = play.drive && !opened;
     // 느린 화면은 흐르는 시간만 줄인다. 물리 계산의 간격은 그대로다
     const rate = play.rate ?? 1;
     const dt = paused ? 0 : real * rate;
     const pressed = input.read(); // 멈춰 있어도 게임패드 Start 는 읽어야 한다
-    const keys = play.control(!play.drive || waiting || paused || sinking !== null ? IDLE : pressed, car);
+    const keys = play.control(!play.drive || waiting || opened || sinking !== null ? IDLE : pressed, car);
     const tune = feel();
 
     const alpha = clock.advance(dt, (step) => {
@@ -398,7 +416,7 @@ function start(): void {
     const speed = Math.hypot(center.vx, center.vz);
     const cx = center.x - origin.x;
     const cz = center.z - origin.z;
-    const view: Frame = { x: center.x, z: center.z, px: cx, y: center.y, pz: cz, speed, dt, real: paused ? 0 : real };
+    const view: Frame = { x: center.x, z: center.z, px: cx, y: center.y, pz: cz, speed, dt, real: paused ? 0 : real, now, behind: alpha * clock.dt };
     play.update(view);
     const shot = play.shoot?.(chase.camera, view) ?? 0;
     if (shot !== staged) {
@@ -431,6 +449,7 @@ function start(): void {
       if (p === 1 && modelsReady) {
         waiting = false;
         loading.classList.add('off');
+        play.ready?.();
       }
     }
     pipeline.render(world.scene, chase.camera, [visual.root.matrixWorld, ...fleet.close], view.real, tune.motionBlur);
