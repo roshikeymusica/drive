@@ -12,6 +12,8 @@ export interface SoundState {
   paved: boolean;
   grounded: boolean;
   scrape: number;
+  /** 부스트를 쓰는 중이면 1 */
+  boost: number;
   /** 파도가 가까운 정도 0..1, 들리는 쪽 -1(왼)..1(오른) */
   sea: number;
   seaPan: number;
@@ -20,7 +22,7 @@ export interface SoundState {
 
 export interface Volumes { master: number; engine: number; ambience: number }
 
-export type Shot = 'crack' | 'thud' | 'splash' | 'tick' | 'go' | 'starter';
+export type Shot = 'crack' | 'thud' | 'splash' | 'tick' | 'go' | 'starter' | 'full' | 'boost';
 
 export class Sound {
   private readonly gearbox = new Gearbox();
@@ -39,6 +41,8 @@ export class Sound {
   private readonly screech2: Loop;
   private readonly gravel: Loop;
   private readonly rail: Loop;
+  private readonly jet: Loop;
+  private readonly jetLow: Loop;
   private readonly surf: Loop;
   private readonly surfPan: StereoPannerNode;
   private time = 0;
@@ -91,6 +95,8 @@ export class Sound {
     this.screech2 = loop('bandpass', 1260, 12, this.engineBus, 1.07);
     this.gravel = loop('lowpass', 420, 0.7, this.engineBus, 0.7);
     this.rail = loop('bandpass', 2600, 2.5, this.engineBus, 1.2);
+    this.jet = loop('bandpass', 1500, 0.9, this.engineBus, 1.15);
+    this.jetLow = loop('lowpass', 260, 0.8, this.engineBus, 0.8);
     this.surfPan = ctx.createStereoPanner();
     this.surfPan.connect(this.ambienceBus);
     this.surf = loop('lowpass', 520, 0.3, this.surfPan, 0.6);
@@ -132,6 +138,9 @@ export class Sound {
     this.gravel.set(now, rough * (0.5 + s.slide * 0.3), lerp(240, 620, rough));
     this.rail.set(now, s.scrape * 0.42, 2100 + v01 * 1500 + wobble * 5, 0.03);
 
+    this.jet.set(now, s.boost * 0.3, 1300 + v01 * 900 + wobble * 3, s.boost ? 0.08 : 0.25);
+    this.jetLow.set(now, s.boost * 0.5, 230 + wobble, s.boost ? 0.08 : 0.25);
+
     // 파도: 밀려왔다 빠지는 리듬
     const swell = 0.5 + 0.5 * Math.sin(this.time * 0.72 + Math.sin(this.time * 0.19) * 2);
     this.surf.set(now, s.sea * lerp(0.12, 0.42, swell ** 1.6), lerp(330, 900, swell), 0.25);
@@ -159,6 +168,13 @@ export class Sound {
     } else if (shot === 'go') {
       this.tone(t, 1240, 1200, k * 0.4, 0.5);
       this.tone(t, 620, 600, k * 0.25, 0.5);
+    } else if (shot === 'full') {
+      // 바가 가득 찼다는 맑은 두 음
+      this.tone(t, 880, 875, k * 0.22, 0.14);
+      this.tone(t + 0.1, 1320, 1315, k * 0.24, 0.3);
+    } else if (shot === 'boost') {
+      this.hit(t, 'bandpass', 900, 0.6, k * 0.9, 0.4);
+      this.tone(t, 70, 190, k * 0.7, 0.35);
     } else if (shot === 'starter') {
       // 시동 모터가 도는 소리, 끝에 엔진이 붙는 소리
       for (let i = 0; i < 6; i++) {

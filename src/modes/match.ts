@@ -70,9 +70,14 @@ export abstract class Match implements Play {
   private readonly left = $('#race-left');
   private readonly clock = $('#race-time');
   private readonly count = $('#count');
+  private readonly bar = $('#boost');
+  private readonly barFill = $('#boost-fill');
   private readonly notice = $('#race-notice');
   private readonly help = $('#help');
   private readonly menuButton = $('#menu-open');
+  private car: CarState | null = null;
+  private boosting = false;
+  private full = false;
   /** 다음 맵에서는 준비 화면 없이 바로 카운트다운 */
   private again = false;
   private time = 0;
@@ -147,6 +152,8 @@ export abstract class Match implements Play {
     delete document.body.dataset.screen;
     this.race!.begin(at);
     this.since = this.counted = this.lastRank = this.done = 0;
+    this.car = null;
+    this.boosting = this.full = false;
     this.hud.hidden = false;
     this.help.classList.remove('off');
     this.menuButton.classList.remove('off');
@@ -156,8 +163,9 @@ export abstract class Match implements Play {
     return this.race!.control(keys, car);
   }
 
-  step(dt: number, car: CarState): void {
-    this.race!.step(dt, car);
+  step(dt: number, car: CarState, keys: CarInput): void {
+    this.race!.step(dt, car, keys);
+    this.car = car;
   }
 
   respawn(): Pose | null {
@@ -196,6 +204,7 @@ export abstract class Match implements Play {
       this.since += dt;
       if (this.since > GO && this.count.textContent) this.count.textContent = '';
     }
+    this.showBoost(race);
     this.rank.hidden = !this.ranked || race.phase === 'countdown';
     if (race.rank !== this.lastRank) {
       this.rankNow.textContent = String(race.rank);
@@ -207,6 +216,20 @@ export abstract class Match implements Play {
     this.clock.textContent = formatTime(race.me.finish ?? race.time);
     this.notice.textContent = race.phase === 'racing' && race.me.stall > 0 ? '시동을 거는 중이에요' : '';
     if (race.phase === 'done') this.finish(race, dt);
+  }
+
+  private showBoost(race: Race): void {
+    const level = this.car ? race.me.boost.level(this.car) : 0;
+    const boosting = this.car !== null && this.car.boost > 0;
+    const full = !boosting && level >= 1;
+    if (boosting && !this.boosting) this.on.onSound('boost');
+    if (full && !this.full) this.on.onSound('full');
+    this.boosting = boosting;
+    this.full = full;
+    this.barFill.style.transform = `scaleX(${level})`;
+    this.bar.classList.toggle('on', boosting);
+    this.bar.classList.toggle('full', full);
+    this.bar.setAttribute('aria-valuenow', String(Math.floor(level * 100)));
   }
 
   private finish(race: Race, dt: number): void {

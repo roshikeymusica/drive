@@ -22,7 +22,7 @@ export class RaceLines {
   private readonly solid = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
   // 포장과 같은 높이라 겹쳐 떨리지 않게 살짝 앞으로 당겨 그린다
   private readonly paint = inAir(new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    vertexColors: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
   }));
   private readonly places: { object: THREE.Object3D; x: number; z: number }[] = [];
   private ox = 0;
@@ -91,7 +91,7 @@ class Paint {
   private point(s: number, d: number): [number, number, number] {
     const p = this.course.spot(this.at + s, d);
     const h = this.course.road.nearest(p.x, p.z, 16)!;
-    return [p.x - this.x, h.y - bankOf(h.curvature) * d + 0.012, p.z - this.z];
+    return [p.x - this.x, h.y - bankOf(h.curvature) * d + 0.02, p.z - this.z];
   }
 
   /** s 는 앞으로, d 는 왼쪽으로 */

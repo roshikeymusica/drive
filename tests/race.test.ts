@@ -16,6 +16,7 @@ import { WorldGround } from '../src/world/worldGround';
 
 const SEEDS = ['노을', 'drive', 'bench', 'abc123', 'Z9'].map(seedFromText);
 const DT = 1 / 120;
+const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const course = (seed: number) => new Course(new Terrain(seed, true).road);
 
 describe('코스', () => {
@@ -119,7 +120,7 @@ describe('레이스 흐름', () => {
     let t = 0;
     while (r.phase === 'countdown') {
       expect(r.control(keys, car).throttle).toBe(0);
-      r.step(DT, car);
+      r.step(DT, car, keys);
       t += DT;
     }
     expect(t).toBeCloseTo(RACE.countdown, 1);
@@ -137,10 +138,10 @@ describe('레이스 흐름', () => {
         const p = me.respawn()!;
         expect(c.at(p.x, p.z)).toBeLessThan(me.dist);
         expect(c.at(p.x, p.z)).toBeGreaterThan(me.dist - 3);
-        me.step(0.5, 1, p);
+        me.step(0.5, 1, createCar(p.x, p.z), idle);
         expect(me.respawn()).toBeNull();
         expect(me.stall).toBeCloseTo(0.5);
-        me.step(0.5, 1.5, p);
+        me.step(0.5, 1.5, createCar(p.x, p.z), idle);
         expect(me.stall).toBe(0);
       }
     }
@@ -184,7 +185,7 @@ describe('레이스 흐름', () => {
         const keys = { throttle: v < limit - 0.5 ? 1 : 0, brake: v > limit + 1 ? 1 : 0, steer, handbrake: false };
         stepCar(car, race.control(keys, car), t, DT, ground);
         hits += collide(car, obstacles.near(car.x, car.z), t).length;
-        race.step(DT, car);
+        race.step(DT, car, keys);
       }
       expect(race.phase).toBe('done');
       expect(hits).toBe(0);

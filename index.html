@@ -13,11 +13,14 @@
     <div id="help">
       <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 또는 방향키로 운전</p>
       <p><kbd>Space</kbd> 꺾으면서 누르면 드리프트</p>
+      <p class="match-only"><kbd>Shift</kbd> 드리프트로 바를 가득 채우면 부스트</p>
       <p><kbd>R</kbd> 도로로 복귀</p>
       <p><kbd>Esc</kbd> 메뉴</p>
     </div>
     <div id="race" hidden>
-      <div id="race-top"><span id="race-left"></span><b id="race-time"></b></div>
+      <div id="race-top"><span id="race-left"></span><b id="race-time"></b>
+        <div id="boost" role="progressbar" aria-label="부스트" aria-valuemin="0" aria-valuemax="100"><i><i id="boost-fill"></i></i><p><kbd>Shift</kbd>또는 게임패드 <kbd>X</kbd></p></div>
+      </div>
       <div id="rank"><b></b><span></span></div>
       <div id="count" role="status"></div>
       <div id="race-notice" role="status"></div>
@@ -66,6 +69,7 @@
               <tr><th>가속 / 브레이크, 후진</th><td>W / S, ↑ / ↓</td><td>RT / LT</td></tr>
               <tr><th>핸들</th><td>A / D, ← / →</td><td>왼쪽 스틱</td></tr>
               <tr><th>드리프트</th><td>꺾으면서 Space</td><td>A 또는 RB</td></tr>
+              <tr><th>부스트 (Free 제외)</th><td>바가 가득 차면 Shift</td><td>X</td></tr>
               <tr><th>도로로 복귀</th><td>R</td><td>Y</td></tr>
               <tr><th>메뉴</th><td>Esc</td><td>Start</td></tr>
               <tr><th>메뉴에서 고르기</th><td>Tab, Enter</td><td>십자 키나 왼쪽 스틱, A / B 로 닫기</td></tr>

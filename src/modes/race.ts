@@ -1,5 +1,6 @@
 import { RACE } from '../config/race';
 import type { CarInput, CarState } from '../vehicle/physics';
+import { DriftBoost } from './boost';
 import type { Course, Pose } from '../world/gen/course';
 import { LANE } from '../world/gen/width';
 
@@ -33,6 +34,7 @@ export class Racer implements Progress {
   finish: number | null = null;
   /** 시동이 걸릴 때까지 남은 시간 */
   stall = 0;
+  readonly boost = new DriftBoost();
 
   constructor(private readonly course: Course) {}
 
@@ -40,9 +42,11 @@ export class Racer implements Progress {
     this.dist = this.course.at(car.x, car.z);
     this.finish = null;
     this.stall = 0;
+    this.boost.reset();
   }
 
-  step(dt: number, time: number, car: { x: number; z: number }): void {
+  step(dt: number, time: number, car: CarState, keys: CarInput): void {
+    this.boost.step(dt, car, !!keys.boost);
     this.stall = Math.max(0, this.stall - dt);
     const was = this.dist;
     this.dist = this.course.at(car.x, car.z);
@@ -91,7 +95,8 @@ export class Race {
     this.me.place(car);
   }
 
-  step(dt: number, car: { x: number; z: number }): void {
+  /** keys 는 control 을 거친 입력 */
+  step(dt: number, car: CarState, keys: CarInput): void {
     if (this.phase === 'countdown') {
       this.left -= dt;
       if (this.left > 1e-9) return;
@@ -101,7 +106,7 @@ export class Race {
     }
     if (this.phase !== 'racing') return;
     this.time += dt;
-    this.me.step(dt, this.time, car);
+    this.me.step(dt, this.time, car, keys);
     if (this.me.finish !== null) this.phase = 'done';
   }
 

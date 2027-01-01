@@ -2,7 +2,7 @@ import type { CarInput } from '../vehicle/physics';
 import { clamp } from './math';
 
 const DRIVE_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyR',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyR', 'ShiftLeft', 'ShiftRight',
 ]);
 
 const isTyping = (t: EventTarget | null) =>
@@ -18,6 +18,8 @@ const REPEAT_EVERY = 110;
 export class Input {
   private readonly keys = new Set<string>();
   private padReset = false;
+  /** 화면을 그리는 사이에 짧게 눌렀다 뗀 부스트 키도 놓치지 않는다 */
+  private boostTap = false;
   private padMenu = false;
   private padDown = 0;
   private padPick: PadStep | null = null;
@@ -44,6 +46,7 @@ export class Input {
         this.keys.add(e.code);
       }
       if (e.repeat) return;
+      if (e.code.startsWith('Shift')) this.boostTap = true;
       if (e.code === 'Escape') {
         e.preventDefault(); // 지금 여는 메뉴가 같은 키에 바로 닫히지 않게
         this.keys.clear();
@@ -65,6 +68,8 @@ export class Input {
     let brake = down('KeyS', 'ArrowDown') ? 1 : 0;
     let steer = (down('KeyA', 'ArrowLeft') ? 1 : 0) - (down('KeyD', 'ArrowRight') ? 1 : 0);
     let handbrake = down('Space');
+    let boost = down('ShiftLeft', 'ShiftRight') || this.boostTap;
+    this.boostTap = false;
 
     const pad = this.gamepad();
     if (pad) {
@@ -78,6 +83,7 @@ export class Input {
       throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0); // RT
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0); // LT
       handbrake ||= !!((pad.buttons[0]?.pressed && !this.padUsed) || pad.buttons[5]?.pressed); // A, RB
+      boost ||= !!pad.buttons[2]?.pressed; // X
       const raw = pad.axes[0] ?? 0;
       const mag = clamp((Math.abs(raw) - 0.12) / 0.83, 0, 1);
       if (steer === 0) steer = -Math.sign(raw) * mag ** 1.4;
@@ -94,7 +100,7 @@ export class Input {
       }
       this.padPick = pick;
     }
-    return { throttle, brake, steer, handbrake };
+    return { throttle, brake, steer, handbrake, boost };
   }
 
   private gamepad(): Gamepad | null {

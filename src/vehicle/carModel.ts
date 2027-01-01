@@ -81,6 +81,11 @@ export class CarVisual {
     this.parts = this.attach(model);
   }
 
+  /** 기울어지는 차체. 배기구에 붙는 효과가 따라간다 */
+  get body(): THREE.Object3D {
+    return this.parts.body;
+  }
+
   /** 불러온 모델로 바꾼다. 부품이 빠져 있으면 지금 모델을 그대로 쓴다 */
   replace(model: THREE.Object3D): boolean {
     try {

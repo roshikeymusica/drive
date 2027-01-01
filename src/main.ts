@@ -7,6 +7,7 @@ import { DEG, clamp, smoothstep } from './core/math';
 import { RenderOrigin } from './core/origin';
 import { seedFromText } from './core/random';
 import { Burst } from './fx/burst';
+import { BoostFx } from './fx/boostFx';
 import { TireFx } from './fx/tireFx';
 import { AiMatch } from './modes/aiMatch';
 import { Match, MatchUi, type Handlers } from './modes/match';
@@ -77,7 +78,8 @@ function start(): void {
   const chase = new ChaseCamera();
   const tires = new TireFx();
   const burst = new Burst();
-  world.scene.add(visual.root, tires.group, burst.points);
+  const boostFx = new BoostFx();
+  world.scene.add(visual.root, tires.group, burst.points, boostFx.group);
 
   // 물리 상태 둘(직전, 현재)과 그 사이를 이은 화면용 하나
   let car = createCar();
@@ -140,19 +142,21 @@ function start(): void {
   });
 
   // ---- 차를 길 위에 놓기
-  const place = (p: Pose) => {
-    car = { ...createCar(p.x, p.z, p.heading), y: ground.height(p.x, p.z) };
+  /** boost 는 이어서 쓸 부스트 시간 */
+  const place = (p: Pose, boost = 0) => {
+    car = { ...createCar(p.x, p.z, p.heading), y: ground.height(p.x, p.z), boost };
     before = { ...car };
     chase.snap(car);
     pipeline.cut();
     tires.breakTrail();
+    boostFx.breakTrail();
   };
   const putOnRoad = (x: number, z: number, heading: number) => place(ground.recover(x, z, heading));
   const recover = () => {
     if (sinking !== null || waiting) return;
     if (!play.respawn) return putOnRoad(car.x, car.z, car.heading);
     const p = play.respawn();
-    if (p) place(p);
+    if (p) place(p, car.boost);
   };
 
   // ---- 메뉴
@@ -334,13 +338,13 @@ function start(): void {
       }
       stepCar(car, keys, tune, step, ground);
       collide(car, obstacles.near(car.x, car.z), tune).forEach(react);
-      if (!waiting) play.step?.(step, car);
+      if (!waiting) play.step?.(step, car, keys);
       if (car.y < -0.35) splash();
     });
     if (sinking !== null) {
       const was = sinking;
       sinking += dt;
-      if (was < SINK_MOVE && sinking >= SINK_MOVE) place(play.respawn?.() ?? ground.recover(car.x, car.z, car.heading));
+      if (was < SINK_MOVE && sinking >= SINK_MOVE) place(play.respawn?.() ?? ground.recover(car.x, car.z, car.heading), car.boost);
       if (sinking >= SINK_END) sinking = null;
       const s = sinking ?? SINK_END;
       fade.style.opacity = String(s < SINK_MOVE ? smoothstep(SINK_FADE, SINK_MOVE - 0.05, s) : 1 - smoothstep(SINK_MOVE + 0.1, SINK_END, s));
@@ -350,6 +354,7 @@ function start(): void {
     origin.update(shown.x, shown.z, (dx, dz) => {
       tires.shift(dx, dz);
       burst.shift(dx, dz);
+      boostFx.shift(dx, dz);
       world.setOrigin(origin.x, origin.z);
       pipeline.shift(dx, dz);
     });
@@ -368,6 +373,7 @@ function start(): void {
       pipeline.cut();
     }
     if (!shot) chase.update(shown, px, pz, tune, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
+    boostFx.update(shown.boost > 0, visual.body, chase.camera, dt);
     const room = ground.indoors(shown.x, shown.z, shown.y);
     indoor.uIndoor.value.set((room?.x ?? 0) - origin.x, room?.y ?? 0, (room?.z ?? 0) - origin.z, room?.dark ?? 0);
     for (const fx of [tires, burst]) fx.setViewport(renderer.domElement.height * auto.scale, chase.camera.fov);
@@ -399,7 +405,7 @@ function start(): void {
       sound.update({
         speed, topSpeed: tune.topSpeed, throttle: keys.throttle,
         slide: clamp((Math.abs(shown.slip) - 0.08) / 0.55, 0, 1) * clamp((speed - 3) / 8, 0, 1),
-        paved: shown.paved, grounded: shown.grounded, scrape: shown.scrape,
+        paved: shown.paved, grounded: shown.grounded, scrape: shown.scrape, boost: shown.boost > 0 ? 1 : 0,
         sea, seaPan: -look[0]!, // 바다는 -X 쪽. 카메라 오른쪽 방향과 비교한다
         underwater: sinking !== null && sinking < SINK_MOVE,
       }, dt);

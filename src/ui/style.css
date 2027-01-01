@@ -91,7 +91,16 @@ thead th { opacity: 0.65; font-size: 13px; }
 #rank span { margin-left: 8px; font-size: 26px; opacity: 0.75; }
 #count { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font-size: 120px; font-weight: 300; line-height: 1; }
 #race-notice { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 20px; }
-body:not([data-match]) #menu-giveup, [data-match] #menu-tuning { display: none; }
+#boost { width: 240px; margin-top: 8px; text-align: center; }
+#boost > i { display: block; height: 9px; padding: 2px; border-radius: 5px; background: #0007; }
+#boost-fill { display: block; height: 100%; border-radius: 3px; background: #ffb884; transform: scaleX(0); transform-origin: left; }
+#boost.on #boost-fill { background: #6cc4ff; box-shadow: 0 0 10px #3aa0ff; }
+#boost.full #boost-fill { background: #bfe6ff; }
+#boost.full > i { animation: boost-glow 0.9s ease-in-out infinite alternate; }
+#boost p { margin: 6px 0 0; font-size: 14px; visibility: hidden; }
+#boost.full p { visibility: visible; }
+@keyframes boost-glow { from { box-shadow: 0 0 6px #3aa0ff; } to { box-shadow: 0 0 20px 3px #6cc4ff; } }
+body:not([data-match]) :is(#menu-giveup, .match-only), [data-match] #menu-tuning { display: none; }
 #focus { left: 50%; top: 24%; transform: translateX(-50%); padding: 12px 20px; border-radius: 10px; background: #000a; pointer-events: none; white-space: nowrap; }
 #sound-hint { position: fixed; right: 24px; top: 20px; padding: 8px 14px; border-radius: 8px; background: #000a; pointer-events: none; }
 #error { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: #2b2233; text-align: center; }

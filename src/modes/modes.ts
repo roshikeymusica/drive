@@ -54,8 +54,8 @@ export interface Play {
   /** 누른 키 가운데 지금 쓸 수 있는 것만 남긴다 */
   control(keys: CarInput, car: CarState): CarInput;
   /** 물리 계산 한 번(1/120초)마다. 맵을 불러오는 동안에는 부르지 않는다 */
-  step?(dt: number, car: CarState): void;
-  /** 도로로 복귀할 자리. null 이면 지금은 할 수 없다 */
+  step?(dt: number, car: CarState, keys: CarInput): void;
+  /** 도로로 복귀할 자리. 쓰던 부스트는 이어진다. null 이면 지금은 할 수 없다 */
   respawn?(): Pose | null;
   update(f: Frame): void;
   /** 카메라를 직접 놓았으면 true. 아니면 차를 따라가는 카메라를 쓴다 */

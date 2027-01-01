@@ -1,4 +1,5 @@
 import type { Tuning } from '../config/tuning';
+import { RACE } from '../config/race';
 import { DEG, approach, clamp, damp, lerp, wrapAngle } from '../core/math';
 
 /**
@@ -16,6 +17,8 @@ export interface CarInput {
   brake: number; // 0..1, 멈춘 뒤에는 후진
   steer: number; // -1(오른쪽)..1(왼쪽)
   handbrake: boolean;
+  /** 부스트 키. 레이스에서만 쓴다 */
+  boost?: boolean;
 }
 
 export interface RailHit {
@@ -65,6 +68,8 @@ export interface CarState {
   accelLeft: number;
   /** 가드레일을 긁는 세기 0..1 (소리와 불꽃용) */
   scrape: number;
+  /** 부스트가 남은 시간(초). 0 이면 꺼져 있다 */
+  boost: number;
   /** 바퀴가 굴러간 각도 */
   wheelSpin: number;
 }
@@ -78,7 +83,7 @@ export function createCar(x = 0, z = 0, heading = 0): CarState {
     y: 0, vy: 0, grounded: true, paved: true, gradX: 0, gradZ: 0,
     vx: 0, vz: 0, yawRate: 0, steer: 0,
     drifting: false, driftTime: 0, driftAmount: 0, slip: 0,
-    forwardSpeed: 0, accelForward: 0, accelLeft: 0, scrape: 0, wheelSpin: 0,
+    forwardSpeed: 0, accelForward: 0, accelLeft: 0, scrape: 0, boost: 0, wheelSpin: 0,
   };
 }
 
@@ -127,7 +132,11 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number, gro
   let drag = 0;
   if (input.throttle > 0) {
     if (forward < -0.5) drag += t.brakePower * input.throttle;
-    else pushForward(t.enginePower * input.throttle * (1 - (speed / t.topSpeed) ** 1.6));
+    else {
+      // 부스트는 엔진에만 건다. t.topSpeed 를 바꾸면 핸들 감각과 카메라까지 달라진다
+      const { power, topSpeed } = c.boost > 0 ? RACE.boost : { power: 1, topSpeed: 1 };
+      pushForward(t.enginePower * power * input.throttle * (1 - (speed / (t.topSpeed * topSpeed)) ** 1.6));
+    }
   }
   if (input.brake > 0) {
     if (forward > 0.5) drag += t.brakePower * input.brake;
@@ -198,6 +207,7 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number, gro
   const dvz = (c.vz - oldVz) / dt;
   c.accelForward = dvx * fx + dvz * fz;
   c.accelLeft = dvx * fz - dvz * fx;
+  c.boost = c.boost > dt ? c.boost - dt : 0;
   c.wheelSpin += (c.forwardSpeed / WHEEL_RADIUS) * dt;
 }
 
