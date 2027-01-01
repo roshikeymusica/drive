@@ -1,0 +1,47 @@
+name: 테스트와 배포
+
+# main 이 바뀌면: 테스트 → 빌드 → roshikey.com/drive/ 에 올리기
+# PR 에서는: 테스트와 빌드까지만 (공개하지 않음)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # GitHub 의 Actions 탭에서 직접 실행할 때
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # 배포가 겹치면 먼저 시작한 것을 끝낸 뒤 다음 것을 올린다
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
