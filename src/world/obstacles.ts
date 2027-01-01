@@ -3,8 +3,9 @@ import { CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, cliffAt, cliffPoint, isRock, 
 import { SEGMENT, type RoadSegment } from './gen/road';
 import { SOLIDS, structuresAt } from './gen/sites';
 import type { Box } from '../vehicle/boxPush';
-import { fixturesAt, type FixtureKind } from './gen/roadside';
+import { POLE_D, fixturesAt, type FixtureKind } from './gen/roadside';
 import type { Terrain } from './gen/terrain';
+import { PAVED_HALF } from './gen/width';
 
 /** 이번에 부순 것들의 목록(청크마다 번호로). 맵 자체는 그대로라 새로 시작하면 다시 서 있다. */
 export class Broken {
@@ -80,8 +81,8 @@ export class Obstacles {
     const wx = Math.floor(x / CLIFF_CELL);
     const wz = Math.floor(z / CLIFF_CELL);
     for (let gz = wz - 1; gz <= wz + 1; gz++) for (let gx = wx - 1; gx <= wx + 1; gx++) out.push(...this.cliff(gx, gz));
-    const hit = this.terrain.road.nearest(x, z, 14);
-    if (hit && Math.abs(hit.d) > 3) {
+    const hit = this.terrain.road.nearest(x, z, POLE_D + 4);
+    if (hit && Math.abs(hit.d) > PAVED_HALF - 3) {
       const { segment: r, piece } = hit;
       const pieces = r.count - 1;
       for (let i = piece - 1; i <= piece + 2; i++) {

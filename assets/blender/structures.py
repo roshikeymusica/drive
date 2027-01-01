@@ -108,9 +108,9 @@ def project(m, swap=False):
     return Mesh(v, np.arange(len(v)).reshape(-1, 3), n), np.stack([u, w], 1)
 
 
-def box(size, at, strip='concrete', tint=WHITE, r=.03, step=1.6, swap=False, scale=None, turn=0, loose=True):
+def box(size, at, strip='concrete', tint=WHITE, r=.03, step=1.6, swap=False, scale=None, turn=0, loose=True, flat=False):
     """모서리를 둥글린 상자. at 은 밑면 가운데"""
-    if L == 2 or min(size) < .075: m = flatbox(size)
+    if L == 2 or flat or min(size) < .075: m = flatbox(size)
     else: m = rbox(size, r, 1)
     m = m.moved(0, size[1] / 2, 0)
     m, uv = project(fine(m, step), swap)
@@ -193,7 +193,14 @@ def round_(profile, seg, strip, tint=WHITE, sharp=35, scale=1.0):
 
 
 # ---------------------------------------------------------------- 터널
-WALL, SPRING, RISE = 7.6, 2.5, 5.1
+# 폭은 src/world/gen/width.ts 와 맞춘다. WALL = INSIDE_HALF, SPRING + RISE = BORE_TOP
+WALL, SPRING, RISE = 13.0, 3.0, 7.6
+LAMP = 6.3  # 조명의 좌우 자리
+
+
+def ceiling(y):
+    """높이 y 에서 벽까지의 거리"""
+    return WALL * np.sqrt(1 - ((y - SPRING) / RISE) ** 2)
 
 
 def arch_line(n, grow=0.0, low=0.0):
@@ -205,7 +212,7 @@ def arch_line(n, grow=0.0, low=0.0):
 
 def bore():
     n = (25, 15, 9)[L]; out = []
-    inward = lambda q: np.stack([-q[:, 0], 3.2 - q[:, 1], 0 * q[:, 0]], 1)
+    inward = lambda q: np.stack([-q[:, 0], 4 - q[:, 1], 0 * q[:, 0]], 1)
     line = arch_line(n)
     zs = np.linspace(0, 8, (5, 3, 2)[L])
     out.append(sheet([[(x, y, z) for x, y in line] for z in zs], inward, 'concrete', (.80, .78, .74), loose=False))
@@ -217,33 +224,33 @@ def bore():
             out.append(sheet([[(x, y, z) for x, y in q] for q in (rib, line)], lambda q, s=s: np.tile([0, 0, s], (len(q), 1)), 'concrete', (.6, .59, .57)))
     for s in (1, -1):
         # 밝은 법랑 판, 그 위의 마감, 보도와 연석
-        x = 7.33 * s
+        x = (WALL - .27) * s
         out.append(sheet([[(x, .14, z), (x, 2.54, z)] for z in zs], lambda q: np.tile([-s, 0, 0], (len(q), 1)), 'panel', (1, .99, .95), np.array([[(z, 0), (z, 2.4 - 1e-4)] for z in zs]), loose=False))
-        out.append(box((.30, .09, 8), (7.47 * s, 2.54, 4), 'metal', (.5, .5, .5), .01, 9))
-        out.append(box((1.30, .5, 8), (6.80 * s, -.36, 4), 'concrete', (.9, .9, .88), .025, 9, swap=True))
-        if L < 2: out.append(box((.14, .30, 8), (6.17 * s, -.14, 4), 'concrete', (1.25, 1.22, 1.12), .03, 9, swap=True))
+        out.append(box((.30, .09, 8), ((WALL - .13) * s, 2.54, 4), 'metal', (.5, .5, .5), .01, 9))
+        out.append(box((1.30, .5, 8), ((WALL - .80) * s, -.36, 4), 'concrete', (.9, .9, .88), .025, 9, swap=True))
+        if L < 2: out.append(box((.14, .30, 8), ((WALL - 1.43) * s, -.14, 4), 'concrete', (1.25, 1.22, 1.12), .03, 9, swap=True))
         # 조명
-        lx, ly = 3.7 * s, 6.78
+        lx, ly = LAMP * s, SPRING + RISE * np.sqrt(1 - (LAMP / WALL) ** 2) - .175
         if L < 2: out.append(box((.42, .16, 1.7), (lx, ly, 4), 'metal', (.32, .33, .34), .02, 9))
         out.append(card('lamp', 1.5, .30, (lx, ly - .012, 4 - .15), '-y'))
         if L == 0:
             for z in (3.4, 4.6): out.append(box((.05, .5, .05), (lx, ly + .1, z), 'metal', DARK, .01, 9))
     if L < 2:
         for y, r in ((4.55, .055), (4.38, .035), (4.28, .035)):
-            x = WALL * np.sqrt(1 - ((y - SPRING) / RISE) ** 2) - .14; out.append(pipe([(x, y, 0), (x, y, 8)], r, (.20, .20, .21), 6))
+            x = ceiling(y) - .14; out.append(pipe([(x, y, 0), (x, y, 8)], r, (.20, .20, .21), 6))
     if L == 0:
-        for z in (2, 6): out.append(box((.30, .05, .05), (6.95, 4.2, z), 'metal', (.25, .25, .26), .01, 9))
-        x = -7.33 + .05
+        for z in (2, 6): out.append(box((.30, .05, .05), (ceiling(4.2) - .2, 4.2, z), 'metal', (.25, .25, .26), .01, 9))
+        x = -WALL + .32
         out.append(box((.08, .36, .98), (x - .03, 1.72, 5.5), 'metal', (.4, .42, .4), .01, 9)); out.append(card('exit', .92, .31, (x + .02, 1.745, 5.5), 'x'))
-        out.append(box((.18, .75, .55), (-7.26, .55, 1.6), 'metal', RED, .02, 9))
+        out.append(box((.18, .75, .55), (-WALL + .34, .55, 1.6), 'metal', RED, .02, 9))
     return merge(out)
 
 
 def portal():
     """앞(+Z)이 터널 밖. 막돌로 쌓은 벽에 콘크리트 아치를 두른다"""
     out = []; n = (29, 17, 11)[L]
-    line = arch_line(n, .55, -1.5); X = 13.5
-    top = lambda x: 9.9 - 1.1 * (np.abs(x) / X) ** 2
+    line = arch_line(n, .55, -1.5); X = 18.9
+    top = lambda x: 12.95 - 1.1 * (np.abs(x) / X) ** 2
     def edge(p):  # 아치 둘레의 점에서 벽 바깥 둘레로
         x, y = p; d = np.array([x, max(y - 1.5, 0)]) + 1e-9; k = 1e9
         if abs(d[0]) > 1e-6: k = min(k, (X - abs(x)) / abs(d[0]))
@@ -272,8 +279,8 @@ def portal():
     a0, a1 = arch_line(n, 0, -1), arch_line(n, .95, -1)
     conc = (1.22, 1.18, 1.10)
     out.append(sheet([[(*p, .32), (*q, .32)] for p, q in zip(a0, a1)], front, 'concrete', conc, sharp=60))
-    out.append(sheet([[(*p, .32), (*p, -.4)] for p in a0], lambda q: np.stack([-q[:, 0], 3 - q[:, 1], 0 * q[:, 0]], 1), 'concrete', conc))
-    out.append(sheet([[(*p, .32), (*p, -.1)] for p in a1], lambda q: np.stack([q[:, 0], q[:, 1] - 3, 0 * q[:, 0]], 1), 'concrete', conc))
+    out.append(sheet([[(*p, .32), (*p, -.4)] for p in a0], lambda q: np.stack([-q[:, 0], 4 - q[:, 1], 0 * q[:, 0]], 1), 'concrete', conc))
+    out.append(sheet([[(*p, .32), (*p, -.1)] for p in a1], lambda q: np.stack([q[:, 0], q[:, 1] - 4, 0 * q[:, 0]], 1), 'concrete', conc))
     if L == 0:  # 아치돌 이음새
         for p, q in list(zip(a0, a1))[2:-2:2]:
             d = unit(q - p); t = np.array([-d[1], d[0]]) * .012
@@ -282,34 +289,33 @@ def portal():
     xs = np.linspace(-X - .15, X + .15, (19, 11, 7)[L]); prof = [(-.9, 0), (-.9, .42), (.38, .42), (.38, .06), (.28, 0), (-.9, 0)]
     out.append(sheet([[(x, top(min(abs(x), X)) + dy, dz) for dz, dy in prof] for x in xs], lambda q: np.stack([0 * q[:, 0], q[:, 1] - top(np.minimum(np.abs(q[:, 0]), X)) - .2, (q[:, 2] + .26) * .5], 1), 'concrete', conc, sharp=30))
     for s in (1, -1):
-        out.append(box((1.0, 11.2, .55), (9.75 * s, -1.5, .18), 'concrete', conc, .05))
-        out.append(box((1.35, .35, .85), (9.75 * s, 9.7, .2), 'concrete', conc, .04))
-        out.append(box((3.5, 2.1, .35), (12.0 * s, -1.5, .12), 'concrete', (1.0, .98, .94), .04))
-        out.append(box((.7, 11.0, 10.5), (13.2 * s, -1.5, -5.32), 'stone', (.9, .88, .86), .05))
-        out.append(box((.95, .35, 10.6), (13.2 * s, 9.3, -5.3), 'concrete', conc, .04))
-        out.append(card('lamp', .8, .22, (5.9 * s, 8.13, .62), '-y'))
-        if L < 2: out.append(box((.95, .16, .36), (5.9 * s, 8.15, .6), 'metal', DARK, .02, 9)); out.append(pipe([(5.9 * s, 8.3, .5), (5.9 * s, 8.75, .3), (5.9 * s, 8.8, 0)], .035))
-        if L == 0: out.append(pipe([(11.6 * s, 8.6, .14), (11.6 * s, .6, .14)], .07, (.3, .29, .28)))
-    out.append(box((27, 2.0, .2), (0, 7.95, -1.0), 'concrete', (.3, .3, .3), .01, 9))  # 뒤가 비치지 않게
+        out.append(box((1.0, 14.2, .55), (15.15 * s, -1.5, .18), 'concrete', conc, .05))
+        out.append(box((1.35, .35, .85), (15.15 * s, 12.7, .2), 'concrete', conc, .04))
+        out.append(box((3.5, 2.1, .35), (17.4 * s, -1.5, .12), 'concrete', (1.0, .98, .94), .04))
+        out.append(box((.7, 14.0, 10.5), (18.6 * s, -1.5, -5.32), 'stone', (.9, .88, .86), .05))
+        out.append(box((.95, .35, 10.6), (18.6 * s, 12.3, -5.3), 'concrete', conc, .04))
+        out.append(card('lamp', .8, .22, (8.5 * s, 11.13, .62), '-y'))
+        if L < 2: out.append(box((.95, .16, .36), (8.5 * s, 11.15, .6), 'metal', DARK, .02, 9)); out.append(pipe([(8.5 * s, 11.3, .5), (8.5 * s, 11.75, .3), (8.5 * s, 11.8, 0)], .035))
+        if L == 0: out.append(pipe([(17.0 * s, 11.6, .14), (17.0 * s, .6, .14)], .07, (.3, .29, .28)))
+    out.append(box((37.8, 1.9, .2), (0, 10.95, -1.0), 'concrete', (.3, .3, .3), .01, 9))  # 뒤가 비치지 않게
     return merge(out)
 
 
 # ---------------------------------------------------------------- 다리
 def deck():
     out = []; zs = np.linspace(0, 4, (3, 2, 2)[L])
-    prof = [(7.35, .33), (7.35, .38), (7.62, .38), (7.66, .34), (7.66, -.50), (7.60, -.56), (5.35, -.74), (5.1, -.80), (4.55, -1.66), (4.4, -1.72), (0, -1.72)]
-    half = [(6.72, -.08), (6.72, .34), (6.76, .38), *prof[1:]]
+    half = [(12.12, -.08), (12.12, .34), (12.16, .38), (12.75, .38), (13.02, .38), (13.06, .34), (13.06, -.50), (13.0, -.56), (10.75, -.74), (10.5, -.80), (9.95, -1.66), (9.8, -1.72), (0, -1.72)]
     for s in (1, -1):
-        out.append(sheet([[(x * s, y, z) for x, y in half] for z in zs], lambda q: np.where((q[:, 1] < -.57)[:, None], np.stack([q[:, 0] * .2, -np.ones(len(q)), 0 * q[:, 0]], 1), np.where((np.abs(q[:, 0]) > 7.6)[:, None], [s, 0, 0], np.where((q[:, 1] > .37)[:, None], [0, 1, 0], [-s, 0, 0]))), 'concrete', (1.08, 1.05, .99), loose=False))
-    out.append(sheet([[(x, -.05, z) for x in (-6.74, 6.74)] for z in zs], lambda q: np.tile([0, 1, 0], (len(q), 1)), 'concrete', (.7, .69, .66)))
+        out.append(sheet([[(x * s, y, z) for x, y in half] for z in zs], lambda q: np.where((q[:, 1] < -.57)[:, None], np.stack([q[:, 0] * .2, -np.ones(len(q)), 0 * q[:, 0]], 1), np.where((np.abs(q[:, 0]) > 13.0)[:, None], [s, 0, 0], np.where((q[:, 1] > .37)[:, None], [0, 1, 0], [-s, 0, 0]))), 'concrete', (1.08, 1.05, .99), loose=False))
+    out.append(sheet([[(x, -.05, z) for x in (-12.14, 0, 12.14)] for z in zs], lambda q: np.tile([0, 1, 0], (len(q), 1)), 'concrete', (.7, .69, .66)))
     for s in (1, -1):
-        x = 7.2 * s
+        x = 12.6 * s
         for z in (1, 3) if L < 2 else (): out.append(box((.13, .80, .16), (x, .36, z), 'metal', GREEN, .015, 9))
         for y, w in ((.60, .07), (.84, .07), (1.10, .11)) if L < 2 else ((.85, .5),):
             out.append(box((.09 if L < 2 else .05, w, 4), (x, y, 2), 'metal', GREEN, .015, 9))
         if L == 0:
             for z in (1, 3): out.append(box((.26, .03, .30), (x, .375, z), 'metal', (.3, .3, .3), .005, 9))
-            out.append(box((.10, .35, .10), (7.45 * s, -.86, 2), 'metal', (.25, .24, .22), .01, 9))
+            out.append(box((.10, .35, .10), (12.85 * s, -.86, 2), 'metal', (.25, .24, .22), .01, 9))
     return merge(out)
 
 
@@ -319,7 +325,7 @@ RIB = lambda z: -2.62 - 11.6 * (np.abs(z) / 41) ** 2
 def arch():
     out = []; zs = np.linspace(-41.5, 41.5, (23, 15, 9)[L]); w = .8
     deep = lambda z: .62 + .32 * (np.abs(z) / 41) ** 1.5
-    for cx in (4.1, -4.1):
+    for cx in (8.6, 0, -8.6):
         b = .06
         sec = lambda z: [(-w, -1 + b), (-w, 1 - b), (-w + b, 1), (w - b, 1), (w, 1 - b), (w, -1 + b), (w - b, -1), (-w + b, -1), (-w, -1 + b)]
         rows = []
@@ -329,17 +335,17 @@ def arch():
         R = np.array(rows); mid = R.mean(1)
         out.append(sheet(R, lambda q: (q.reshape(len(zs) - 1, 8, 3) - ((mid[1:] + mid[:-1]) / 2)[:, None]).reshape(-1, 3), 'concrete', (1.12, 1.09, 1.02)))
         for z in (-40, -32, -24, -16, 16, 24, 32, 40):
-            y0 = RIB(z); out.append(box((.85, -1.72 - y0, .7), (cx, y0, z), 'concrete', (1.1, 1.07, 1.0), .05, 5))
-        out.append(box((1.1, 1.15, 21), (cx, -2.8, 0), 'concrete', (1.08, 1.05, .98), .05, 5))
+            y0 = RIB(z); out.append(box((.85, -1.72 - y0, .7), (cx, y0, z), 'concrete', (1.1, 1.07, 1.0), .05, 9, flat=cx == 0))  # 가운데 줄은 상판에 가려 둥근 모서리가 안 보인다
+        out.append(box((1.1, 1.15, 21), (cx, -2.8, 0), 'concrete', (1.08, 1.05, .98), .05, 11))
         for s in (1, -1):
-            out.append(box((2.5, 15, 6), (cx, -27.5, 42 * s), 'concrete', (.95, .92, .86), .12, 6))
-            out.append(box((3.0, 1.0, 6.8), (cx, -13.2, 42.2 * s), 'concrete', (1.0, .97, .91), .08, 6))
-    for z in (-40, -32, -24, -16, 16, 24, 32, 40): out.append(box((10.4, .55, .95), (0, -2.26, z), 'concrete', (1.1, 1.07, 1.0), .05, 9))
-    for z in (-33, -24, -14, 0, 14, 24, 33): out.append(box((7.4, .75, .6), (0, RIB(z) - .4, z), 'concrete', (1.02, .99, .93), .05, 5))
+            out.append(box((2.5, 15, 6), (cx, -27.5, 42 * s), 'concrete', (.95, .92, .86), .12, 8))
+            out.append(box((3.0, 1.0, 6.8), (cx, -13.2, 42.2 * s), 'concrete', (1.0, .97, .91), .08, 9))
+    for z in (-40, -32, -24, -16, 16, 24, 32, 40): out.append(box((20.4, .55, .95), (0, -2.26, z), 'concrete', (1.1, 1.07, 1.0), .05, 9))
+    for z in (-33, -24, -14, 0, 14, 24, 33): out.append(box((16.4, .75, .6), (0, RIB(z) - .4, z), 'concrete', (1.02, .99, .93), .05, 9, flat=True))
     for s in (1, -1):
-        out.append(box((14.6, 24, 7.5), (0, -25.75, 48.2 * s), 'stone', (.95, .92, .88), .08, 6))
-        out.append(box((15.2, .7, 8.2), (0, -2.5, 48.0 * s), 'concrete', (1.05, 1.02, .95), .06, 6))
-        for t in (1, -1): out.append(box((.8, 9.2, 9), (7.1 * t, -9.35, 52.5 * s), 'stone', (.92, .9, .86), .06, 9))
+        out.append(box((25.4, 24, 7.5), (0, -25.75, 48.2 * s), 'stone', (.95, .92, .88), .08, 13))
+        out.append(box((26.0, .7, 8.2), (0, -2.5, 48.0 * s), 'concrete', (1.05, 1.02, .95), .06, 9))
+        for t in (1, -1): out.append(box((.8, 9.2, 9), (12.5 * t, -9.35, 52.5 * s), 'stone', (.92, .9, .86), .06, 9))
     return merge(out)
 
 
@@ -532,7 +538,7 @@ def rest():
     o += [box((.22, 4.1, .22), (-12, -.1, 20), 'metal', DARK, .02, 9), box((.16, 3.3, 1.7), (-12, 2.5, 20), 'metal', (.08, .22, .27), .03, 9), card('sign', 1.6, 3.2, (-11.91, 2.55, 20), 'x'), card('sign', 1.6, 3.2, (-12.09, 2.55, 20), '-x')]
     for z in (-24, 0):
         o += [pipe([(-19.5, -.1, z), (-19.5, 5.2, z)], .06, DARK), box((.9, .08, .28), (-19.5, 5.2, z), 'metal', DARK, .02, 9), card('lamp', .8, .22, (-19.5, 5.19, z - .11), '-y')]
-    return merge(o)
+    return merge(o).at(-5.4, 0, 0)  # 위의 숫자는 2차선 길에 맞춘 것이라, 넓어진 만큼 바다 쪽으로 옮긴다
 
 
 MODELS = {'bore': bore, 'portal': portal, 'deck': deck, 'arch': arch, 'rest': rest, 'lighthouse': lighthouse, 'house_a': house_a, 'house_b': house_b, 'house_c': house_c}
@@ -581,10 +587,10 @@ def bake(bpy, ob, m, far, floor=True):
 
 VIEWS = {
     'bore': [((0, 1.6, -10), (0, 2.6, 8), 26), ((2.5, 1.5, 1), (-7, 2.2, 6), 24), ((-3, 2, 0), (3.7, 6.8, 5), 24), ((4, 1.2, 1), (7, .6, 5), 30)],
-    'portal': [((0, 2, 26), (0, 4, 0), 30), ((16, 3, 18), (0, 4.5, 0), 30), ((6, 1.7, 9), (10, 5, 0), 28), ((24, 9, -3), (4, 5, -2), 32)],
-    'deck': [((3, 1.6, -5), (4, 0, 8), 26), ((13, 2.5, -3), (6, 0, 4), 35), ((13, -5, -2), (3, -1, 5), 32), ((5.5, 1.2, .5), (7.2, .6, 3), 30)],
+    'portal': [((0, 2, 36), (0, 5, 0), 30), ((22, 3, 24), (0, 5, 0), 30), ((11, 1.7, 10), (15, 6, 0), 28), ((32, 12, -3), (8, 6, -2), 32)],
+    'deck': [((3, 1.6, -5), (4, 0, 8), 26), ((18, 2.5, -3), (11, 0, 4), 35), ((18, -5, -2), (8, -1, 5), 32), ((11, 1.2, .5), (12.6, .6, 3), 30)],
     'arch': [((70, -4, 0), (0, -10, 0), 30), ((40, 4, -55), (0, -8, 0), 30), ((16, -22, -20), (0, -6, 10), 26), ((22, -3, 30), (0, -10, 46), 30)],
-    'rest': [((-3, 2, -38), (-22, 1, 5), 26), ((-5, 3, 4), (-27, 1.8, 12), 28), ((-60, 9, -14), (-24, 0, 4), 30), ((-14, 1.7, -14), (-25, 1.2, -25), 28)],
+    'rest': [((-8, 2, -38), (-27, 1, 5), 26), ((-10, 3, 4), (-32, 1.8, 12), 28), ((-65, 9, -14), (-29, 0, 4), 30), ((-19, 1.7, -14), (-30, 1.2, -25), 28)],
     'lighthouse': [((9, 2, 27), (0, 9, 0), 32), ((-24, 4, 6), (0, 9, 0), 32), ((6, 14, 9), (0, 15.6, 0), 35), ((5, 1.8, 8), (0, 2, 0), 30)],
 }
 VIEWS.update({h: [((0, 3, 20), (0, 3, 0), 34), ((15, 3, 14), (0, 2.8, 0), 34), ((-14, 4, -15), (0, 2.8, 0), 34), ((5, 1.8, 9), (-.5, 2.2, 3.5), 30)] for h in ('house_a', 'house_b', 'house_c')})

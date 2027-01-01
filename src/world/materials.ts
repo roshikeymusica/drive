@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TUNNEL_GLSL, inAir } from './atmosphere';
 import { BOARDS } from './boards';
+import { BORE_TOP, EDGE_LINE, INSIDE_HALF, LANE_WIDTH } from './gen/width';
 import { DEEP_WATER } from './sea';
 
 /**
@@ -97,7 +98,7 @@ export function groundMaterial(tunnel = false): THREE.Material {
     // 물속 땅은 바다와 같은 농도의 안개를 써야 윤곽이 비쳐 보이지 않는다
     fog: 'float wet = smoothstep(0.0, -1.5, vPos.y); gl_FragColor.rgb = applyFog(gl_FragColor.rgb, vFogView, mix(1.0, 0.45, wet), 1.0 - wet);',
     color: /* glsl */ `
-      ${tunnel ? 'if (abs(vBore.x) < 7.55 && vBore.y > -0.05 && vBore.y < 7.6) discard;' : ''}
+      ${tunnel ? `if (abs(vBore.x) < ${(INSIDE_HALF - 0.05).toFixed(2)} && vBore.y > -0.05 && vBore.y < ${BORE_TOP.toFixed(2)}) discard;` : ''}
       vec3 up = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
       float steep = 1.0 - smoothstep(0.62, 0.84, up.y);
       float n = detail(vPos.xz, 0.05) * 0.35 + detail(vPos.xz, 0.4) * 0.3 + detail(vPos.xz, 3.0) * 0.35;
@@ -208,7 +209,9 @@ export function roadMaterial(tunnel = false): THREE.Material {
       // 차선 페인트는 돌이 튀어나온 곳부터 닳는다
       grain = mix(grain, clamp(dot(stone, vec3(5.4)) * 0.55, 0.0, 1.0), uAsphaltOn);
       // 바퀴가 지나다닌 자리는 살짝 반들거린다
-      float track = exp(-pow((abs(abs(vLane.x) - 2.75) - 0.85) * 2.2, 2.0));
+      const float LANE = ${LANE_WIDTH.toFixed(2)}, EDGE = ${EDGE_LINE.toFixed(2)};
+      float side = abs(vLane.x);
+      float track = exp(-pow((abs(mod(side, LANE) - LANE * 0.5) - 0.85) * 2.2, 2.0)) * (1.0 - step(EDGE, side));
       road *= 1.0 - 0.22 * track;
       // 길게 이어진 균열 보수 자국
       float crack = detail(vec2(vLane.x * 0.8 + worn * 2.0, vLane.y * 0.07), 1.0);
@@ -217,8 +220,11 @@ export function roadMaterial(tunnel = false): THREE.Material {
       float thin = 0.06 / max(0.06, aa * 0.6);
       float dashAa = fwidth(vLane.y) + 0.01;
       float dash = smoothstep(-dashAa, dashAa, abs(mod(vLane.y, 12.0) - 6.0) - 3.5);
-      float center = (1.0 - smoothstep(0.07 - aa, 0.07 + aa, abs(vLane.x))) * mix(dash, 0.42, smoothstep(2.0, 6.0, dashAa));
-      float edge = 1.0 - smoothstep(0.075 - aa, 0.075 + aa, abs(abs(vLane.x) - 5.2));
+      // 가운데는 노란 두 줄, 차로 사이는 흰 점선, 바깥쪽은 흰 실선
+      float center = 1.0 - smoothstep(0.07 - aa, 0.07 + aa, abs(side - 0.16));
+      float between = min(abs(side - LANE), abs(side - LANE * 2.0));
+      float split = (1.0 - smoothstep(0.07 - aa, 0.07 + aa, between)) * mix(dash, 0.42, smoothstep(2.0, 6.0, dashAa));
+      float edge = max(split, 1.0 - smoothstep(0.075 - aa, 0.075 + aa, abs(side - EDGE)));
       float chipped = 0.55 + 0.45 * smoothstep(0.25, 0.5, grain);
       road = mix(road, vec3(0.78, 0.50, 0.12), center * thin * chipped);
       road = mix(road, vec3(0.70, 0.67, 0.62), edge * thin * chipped);

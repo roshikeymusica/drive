@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LOOK } from '../config/look';
 import { DEG } from '../core/math';
 import { createNoiseTexture } from '../render/noiseTexture';
+import { LAMP_X, LAMP_Y } from './gen/width';
 
 /**
  * 대기 산란으로 하늘색을 계산해 작은 그림(LUT) 한 장에 담는다.
@@ -100,10 +101,10 @@ export const TUNNEL_GLSL = /* glsl */ `
     float sum = 0.0;
     for (int i = -1; i <= 1; i++) {
       for (int s = -1; s <= 1; s += 2) {
-        vec3 l = vec3(float(s) * 3.7, 6.7, 4.0 + float(i) * 8.0) - vec3(p.x, p.y, z);
+        vec3 l = vec3(float(s) * ${LAMP_X.toFixed(2)}, ${LAMP_Y.toFixed(2)}, 4.0 + float(i) * 8.0) - vec3(p.x, p.y, z);
         float dd = dot(l, l) + 0.35;
         l *= inversesqrt(dd);
-        sum += max(dot(n, l) * 0.9 + 0.1, 0.0) * (0.25 + 0.75 * max(l.y, 0.0)) * 30.0 / dd;
+        sum += max(dot(n, l) * 0.9 + 0.1, 0.0) * (0.25 + 0.75 * max(l.y, 0.0)) * 54.0 / dd;
       }
     }
     return LAMP_COLOR * (sum + 0.30);
@@ -134,9 +135,9 @@ export function underLamps<M extends THREE.Material>(mat: M): M {
             shine = max(shine, 0.95);
             clearcoatSpecularDirect *= open; clearcoatSpecularIndirect *= open;
           #endif
-          float up = (6.7 - at.y) / max(rw.y, 0.03);
+          float up = (${LAMP_Y.toFixed(2)} - at.y) / max(rw.y, 0.03);
           vec3 hit = at + rw * up;
-          float side = 1.0 - smoothstep(0.1, 0.5, abs(abs(hit.x) - 3.7));
+          float side = 1.0 - smoothstep(0.1, 0.5, abs(abs(hit.x) - ${LAMP_X.toFixed(2)}));
           float lamp = 1.0 - smoothstep(0.6, 1.3, abs(mod(hit.z, 8.0) - 4.0));
           float edge = 0.04 + 0.5 * pow(1.0 - max(dot(nw, normalize(cameraPosition - at - uIndoor.xyz)), 0.0), 4.0);
           reflectedLight.indirectSpecular += LAMP_COLOR * (side * lamp * 26.0 + 0.35) * edge * shine * step(0.0, rw.y) * uIndoor.w;

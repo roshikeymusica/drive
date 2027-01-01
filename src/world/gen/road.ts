@@ -14,9 +14,6 @@ import { depthIn, junctionNear } from './sites';
  * 좌우 거리 d 는 길 진행 방향의 왼쪽(언덕 쪽)이 +, 오른쪽(바다 쪽)이 -.
  */
 export const SEGMENT = 2400;
-export const ROAD_HALF = 5.5; // 포장된 폭의 절반
-export const LANE = 2.75;
-export const RAIL_D = -7.3; // 가드레일 위치
 const STEP = 4; // 길을 이루는 점 사이 거리
 const RAIL_GROUP = 8; // 가드레일은 이만큼씩 묶어서 켜고 끈다
 const START_STRAIGHT = 120;

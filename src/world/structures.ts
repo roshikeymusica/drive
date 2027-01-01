@@ -4,6 +4,7 @@ import { inAir } from './atmosphere';
 import { SEGMENT } from './gen/road';
 import { STRUCTURES, structuresAt, type Structure, type StructureKind } from './gen/sites';
 import { Terrain } from './gen/terrain';
+import { BORE_SPRING, BORE_TOP, INSIDE_HALF } from './gen/width';
 import { boreMaterial, roadsideMaterial } from './materials';
 import { painted, unpack, type PropModel, type RGB } from './props';
 import { Batch, shadowOnly, solid } from './scatter';
@@ -12,11 +13,11 @@ import { Batch, shadowOnly, solid } from './scatter';
 const VIEW = 1900;
 /** 세밀함을 바꾸는 거리(세밀, 중간)와 화면 밖인지 볼 때 쓰는 [중심 높이, 반지름] */
 const SIZE: Record<StructureKind, { reach: readonly [number, number]; mid: number; radius: number }> = {
-  bore: { reach: [26, 70], mid: 3, radius: 11 },
-  deck: { reach: [30, 90], mid: 0, radius: 8.5 },
-  portal: { reach: [45, 140], mid: 4, radius: 17 },
-  arch: { reach: [70, 220], mid: -10, radius: 60 },
-  rest: { reach: [55, 170], mid: 0, radius: 50 },
+  bore: { reach: [26, 70], mid: 5, radius: 16.5 },
+  deck: { reach: [30, 90], mid: 0, radius: 14 },
+  portal: { reach: [45, 140], mid: 5, radius: 23 },
+  arch: { reach: [70, 220], mid: -10, radius: 62 },
+  rest: { reach: [55, 170], mid: 0, radius: 54 },
   lighthouse: { reach: [45, 190], mid: 9, radius: 13 },
   house_a: { reach: [42, 130], mid: 3, radius: 9 },
   house_b: { reach: [42, 130], mid: 4, radius: 9 },
@@ -32,14 +33,15 @@ function placeholders(): Record<StructureKind, PropModel> {
   const white: RGB = [0.66, 0.62, 0.55];
   const red: RGB = [0.36, 0.13, 0.07];
   const house = (w: number, h: number, d: number) => same(box(w, h + 2, d, 0, -2, 0, white), painted(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.4, 2, 4, 1).rotateY(Math.PI / 4).scale(w / Math.hypot(w, d) * 1.4, 1, d / Math.hypot(w, d) * 1.4).translate(0, h + 1, 0), red));
-  const shell = new THREE.CylinderGeometry(7.6, 7.6, 8, 16, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(0, 0.2, 4);
-  const gate = new THREE.Shape().moveTo(-13.5, -1.5).lineTo(-7.4, -1.5).lineTo(-7.4, 0).absarc(0, 0, 7.4, Math.PI, 0, true).lineTo(7.4, -1.5).lineTo(13.5, -1.5).lineTo(13.5, 9.9).lineTo(-13.5, 9.9).closePath();
+  const shell = new THREE.CylinderGeometry(INSIDE_HALF, INSIDE_HALF, 8, 16, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).scale(1, (BORE_TOP - 0.2) / INSIDE_HALF, 1).translate(0, 0.2, 4);
+  const hole = INSIDE_HALF - 0.2;
+  const gate = new THREE.Shape().moveTo(-18.9, -1.5).lineTo(-hole, -1.5).lineTo(-hole, BORE_SPRING).absellipse(0, BORE_SPRING, hole, BORE_TOP - 0.2 - BORE_SPRING, Math.PI, 0, true).lineTo(hole, -1.5).lineTo(18.9, -1.5).lineTo(18.9, 12.9).lineTo(-18.9, 12.9).closePath();
   return {
     bore: same(painted(shell, [0.1, 0.09, 0.08])),
     portal: same(painted(new THREE.ShapeGeometry(gate, 12), stone)),
-    deck: same(box(15.2, 1.6, 4, 0, -1.7, 2, stone), ...[1, -1].map((s) => box(0.3, 1.1, 4, s * 7.2, 0, 2, stone))),
-    arch: same(...[-42, -14, 14, 42].map((z) => box(10, 26, 2, 0, -27.7, z, stone))),
-    rest: same(box(29, 0.4, 67, -20.8, -0.45, 0, [0.07, 0.07, 0.07]), box(8, 3.6, 16, -27.5, 0, 12, white)),
+    deck: same(box(26, 1.6, 4, 0, -1.7, 2, stone), ...[1, -1].map((s) => box(0.3, 1.1, 4, s * 12.6, 0, 2, stone))),
+    arch: same(...[-42, -14, 14, 42].map((z) => box(20, 26, 2, 0, -27.7, z, stone))),
+    rest: same(box(29, 0.4, 67, -26.2, -0.45, 0, [0.07, 0.07, 0.07]), box(8, 3.6, 16, -32.9, 0, 12, white)),
     lighthouse: same(painted(new THREE.CylinderGeometry(1.6, 2.5, 17, 14).translate(0, 6.5, 0), white), painted(new THREE.CylinderGeometry(1.3, 1.5, 3, 12).translate(0, 16.5, 0), red)),
     house_a: house(10, 5.8, 8),
     house_b: house(8, 6, 7),

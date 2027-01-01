@@ -1,12 +1,12 @@
 import type { Ground } from '../vehicle/physics';
 import { lerp } from '../core/math';
 import { CHUNK, LOD_CELLS } from './gen/chunk';
-import { LANE, RAIL_D, SEGMENT, bankOf, type RoadHit } from './gen/road';
-import { CROWN, INSIDE_HALF, LOT_EDGE, daylight, depthIn } from './gen/sites';
+import { SEGMENT, bankOf, type RoadHit } from './gen/road';
+import { daylight, depthIn } from './gen/sites';
 import { Terrain } from './gen/terrain';
+import { BRIDGE_WALL, CROWN, INSIDE_HALF, LANE, LOT_EDGE, PAVED_HALF, RAIL_D, SHOULDER, TUNNEL_WALL, WALK } from './gen/width';
 
 const STEP = CHUNK / LOD_CELLS[0];
-const PAVED_HALF = 6.1;
 const CAR_HALF = 0.95;
 
 /**
@@ -38,7 +38,7 @@ export class WorldGround implements Ground {
     if (!j || j.kind === 'rest') return null;
     const inside = depthIn(j, z);
     if (inside < -6) return null;
-    const hit = this.terrain.road.nearest(x, z, 9);
+    const hit = this.terrain.road.nearest(x, z, INSIDE_HALF + 1.4);
     if (!hit) return null;
     const surface = hit.y - bankOf(hit.curvature) * hit.d;
     if (y !== undefined && (y < surface - 3 || (j.kind === 'tunnel' && y > surface + CROWN - 1.5))) return null;
@@ -55,14 +55,14 @@ export class WorldGround implements Ground {
 
   height(x: number, z: number, y?: number): number {
     const over = this.deck(x, z, y);
-    if (over && over.inside > 0 && Math.abs(over.hit.d) < INSIDE_HALF) return over.surface + (Math.abs(over.hit.d) > 6.15 ? 0.14 : 0);
-    const hit = over || !this.underground(z) ? this.terrain.road.nearest(x, z, 6.5) : null;
+    if (over && over.inside > 0 && Math.abs(over.hit.d) < INSIDE_HALF) return over.surface + (Math.abs(over.hit.d) > WALK ? 0.14 : 0);
+    const hit = over || !this.underground(z) ? this.terrain.road.nearest(x, z, SHOULDER) : null;
     const yard = this.yard(x, z);
     const land = yard ? Math.max(this.landHeight(x, z), yard.y - 0.05) : this.landHeight(x, z);
     if (!hit) return land;
     const a = Math.abs(hit.d);
     const surface = hit.y - bankOf(hit.curvature) * hit.d;
-    return a <= PAVED_HALF ? surface : Math.max(land, lerp(surface, land, (a - PAVED_HALF) / 0.4));
+    return a <= PAVED_HALF ? surface : Math.max(land, lerp(surface, land, (a - PAVED_HALF) / (SHOULDER - PAVED_HALF)));
   }
 
   /** 길이 땅 겉면에 없는 곳(터널, 다리) */
@@ -89,7 +89,7 @@ export class WorldGround implements Ground {
     const over = this.deck(x, z, y);
     if (!over || over.kind !== 'tunnel' || over.inside < 0) return { x, z };
     const { hit } = over;
-    const extra = Math.abs(hit.d) - 6.7;
+    const extra = Math.abs(hit.d) - (TUNNEL_WALL - 0.35);
     if (extra <= 0) return { x, z };
     const side = Math.sign(hit.d);
     return { x: x - side * extra * Math.cos(hit.heading), z: z + side * extra * Math.sin(hit.heading) };
@@ -113,14 +113,14 @@ export class WorldGround implements Ground {
     if (over) {
       // 들머리에서는 벽이 밖에서부터 서서히 좁아져 모서리에 걸리지 않는다
       const { hit: h, inside, kind } = over;
-      const wall = (kind === 'tunnel' ? 7.05 : 6.75) - CAR_HALF + Math.max(0, -inside) * 0.3;
+      const wall = (kind === 'tunnel' ? TUNNEL_WALL : BRIDGE_WALL) - CAR_HALF + Math.max(0, -inside) * 0.3;
       const side = Math.sign(h.d);
       const deep = Math.abs(h.d) - wall;
       if (deep > 0 && (inside > 0 || deep < 1.2)) return { nx: -side * Math.cos(h.heading), nz: side * Math.sin(h.heading), depth: deep };
       if (inside > 0) return null;
     }
-    const hit = this.terrain.road.nearest(x, z, 8.6);
-    const limit = RAIL_D + CAR_HALF;
+    const hit = this.terrain.road.nearest(x, z, RAIL_D + 1.3);
+    const limit = CAR_HALF - RAIL_D;
     if (!hit || hit.d > limit || !this.terrain.road.hasRail(hit.segment, hit.piece)) return null;
     return { nx: Math.cos(hit.heading), nz: -Math.sin(hit.heading), depth: limit - hit.d };
   }

@@ -2,13 +2,13 @@ import { hash, noise1 } from '../../core/random';
 import { bankOf, type RoadSegment } from './road';
 import { depthIn } from './sites';
 import type { Terrain } from './terrain';
+import { RAIL_D } from './width';
 
 /**
  * 길가에 서는 것들의 자리. 시드와 길의 조각 번호만으로 정해진다.
  * 화면과 충돌 계산이 같은 함수를 써서 보이는 것과 부딪히는 것이 늘 같다.
  *
- * 길 중심에서의 거리(왼쪽 +): 시선유도 기둥 7.3, 가로등 7.7, 표지판 8.6, 전봇대 10.4
- * 포장 끝이 6.1, 가드레일이 -7.3 이라 무엇도 차가 달리는 곳을 막지 않는다.
+ * 모두 가드레일이 서는 선이나 그 바깥에 있어, 무엇도 차가 달리는 곳을 막지 않는다.
  */
 export const FIXTURES = ['marker', 'lamp', 'pole', 'sign_left', 'sign_right', 'sign_rock', 'chev_left', 'chev_right'] as const;
 export type FixtureKind = (typeof FIXTURES)[number];
@@ -24,7 +24,11 @@ export interface Fixture {
 
 const SHARP = 1 / 260; // 이보다 급하게 굽으면 갈매기 표지를 세운다
 const POLE_EVERY = 10;
-const POLE_D = 10.4;
+/** 길 중심에서의 거리 */
+const MARKER_D = RAIL_D;
+const LAMP_D = RAIL_D + 0.4;
+const SIGN_D = RAIL_D + 1.3;
+export const POLE_D = RAIL_D + 3.1;
 const SINK = 0.12; // 길 옆 땅은 포장보다 이만큼 낮다
 /** 나무 칸 번호(0..1023) 다음부터 쓴다 */
 const CODE = 1024;
@@ -89,9 +93,9 @@ export function fixturesAt(t: Terrain, r: RoadSegment, i: number): Fixture[] {
 
   const here = bend(i);
   const chevron = i % 5 === 0 && here !== 0;
-  if (chevron) add(here > 0 ? 'chev_left' : 'chev_right', -here * 8.6, heading, 6); // 커브 바깥쪽
-  if (i % 9 === 0 && !(chevron && here < 0)) add('marker', 7.3, heading, 0);
-  if (i % 9 === 4 && stretch(t, r.z[i]!) > 0.6) add('lamp', 7.7, heading, 1);
+  if (chevron) add(here > 0 ? 'chev_left' : 'chev_right', -here * SIGN_D, heading, 6); // 커브 바깥쪽
+  if (i % 9 === 0 && !(chevron && here < 0)) add('marker', MARKER_D, heading, 0);
+  if (i % 9 === 4 && stretch(t, r.z[i]!) > 0.6) add('lamp', LAMP_D, heading, 1);
 
   // 커브 예고: 급커브가 시작되기 50m 쯤 앞, 달리는 쪽에서 오른편
   const ahead = (dir: 1 | -1) => {
@@ -103,16 +107,16 @@ export function fixturesAt(t: Terrain, r: RoadSegment, i: number): Fixture[] {
   };
   if (!here && i % 9 === 2) {
     const b = ahead(1);
-    if (b) add(b > 0 ? 'sign_left' : 'sign_right', -8.6, heading, 3);
+    if (b) add(b > 0 ? 'sign_left' : 'sign_right', -SIGN_D, heading, 3);
   }
   if (!here && i % 9 === 6) {
     const b = ahead(-1);
-    if (b) add(b > 0 ? 'sign_right' : 'sign_left', 8.6, heading + Math.PI, 4);
+    if (b) add(b > 0 ? 'sign_right' : 'sign_left', SIGN_D, heading + Math.PI, 4);
   }
   // 낙석 주의: 길 바로 옆이 절벽인 곳에 드문드문
   if (i % 45 === 41 && !here && hash(t.seed, r.index, i, 82) < 0.6) {
-    const c = beside(r, i, 38);
-    if (t.natural(c.x, c.z) > r.y[i]! + 14) add('sign_rock', -8.6, heading, 5);
+    const c = beside(r, i, 44);
+    if (t.natural(c.x, c.z) > r.y[i]! + 14) add('sign_rock', -SIGN_D, heading, 5);
   }
   return out;
 }

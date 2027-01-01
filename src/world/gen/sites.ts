@@ -2,6 +2,7 @@ import { lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
 import { SEGMENT } from './road';
 import type { Terrain } from './terrain';
+import { FLAT_HALF } from './width';
 
 /**
  * 터널, 다리, 휴게소, 집, 등대의 자리. 시드와 구간 번호만으로 정해진다.
@@ -22,11 +23,6 @@ const CENTER = 30; // 곧은 부분의 가운데가 구간 경계보다 이만�
 /** 이보다 멀면 아무 영향이 없다 */
 const REACH = 190;
 
-/** 터널과 다리 안에서 길로 치는 폭의 절반, 휴게소 마당의 바다 쪽 끝 */
-export const INSIDE_HALF = 7.6;
-export const LOT_EDGE = 36;
-/** 터널 천장 높이(조명 아래). 이보다 위에 있으면 산 위에 있는 것이다 */
-export const CROWN = 7;
 
 export function junctionAt(seed: number, k: number): Junction | null {
   if (k === 0) return null; // 출발점
@@ -63,14 +59,14 @@ export function carve(seed: number, j: Junction, x: number, z: number, q: number
     const across = 1 - smoothstep(30, 105, -q);
     const k = along * across;
     if (k <= 0) return h;
-    const crest = 25 + 16 * noise2(seed, x / 75, z / 75, 212) + 3 * noise2(seed, x / 13, z / 13, 213);
+    const crest = 28 + 16 * noise2(seed, x / 75, z / 75, 212) + 3 * noise2(seed, x / 13, z / 13, 213);
     return smax(h, lerp(-26, y + crest, Math.sqrt(k)), 9);
   }
   if (j.kind === 'bridge') {
     const v = 1 - smoothstep(24, 55, a + (noise2(seed, x / 19, z / 19, 214) - 0.5) * 9);
     if (v <= 0) return h;
     const bed = -7 + 1.5 * noise2(seed, x / 14, z / 14, 215);
-    return lerp(h, Math.min(h, lerp(bed, h, smoothstep(14, 120, q))), v);
+    return lerp(h, Math.min(h, lerp(bed, h, smoothstep(20, 126, q))), v);
   }
   return h;
 }
@@ -101,7 +97,7 @@ export function lotsAt(t: Terrain, k: number): Lot[] {
     const x = s.x + Math.cos(s.heading) * d;
     const zz = s.z - Math.sin(s.heading) * d;
     const hit = road.nearest(x, zz, Math.abs(d) + 20);
-    if (!hit || Math.abs(hit.d) < r + LOT_BLEND + 6) return false;
+    if (!hit || Math.abs(hit.d) < r + LOT_BLEND + FLAT_HALF / 2 + 3) return false;
     if (out.some((o) => Math.hypot(o.x - x, o.z - zz) < o.r + r + 7)) return false;
     let lo = Infinity;
     let hi = -Infinity;
@@ -126,13 +122,13 @@ export function lotsAt(t: Terrain, k: number): Lot[] {
   for (let i = 1; i < 26 && out.length < count; i++) {
     const kind = HOUSES[Math.floor(rnd(i, 2) * 3)]!;
     const side = rnd(i, 3) < 0.62 ? 1 : -1;
-    tryLot(kind, center + (rnd(i, 4) - 0.5) * 190, side * lerp(24, side > 0 ? 50 : 42, rnd(i, 5)), 9, 6.5);
+    tryLot(kind, center + (rnd(i, 4) - 0.5) * 190, side * lerp(30, side > 0 ? 56 : 48, rnd(i, 5)), 9, 6.5);
   }
   if (rnd(0, 6) < 0.62 || k === 0) {
     // 바다로 튀어나온 끝을 찾는다
     for (let i = 30; i < 62; i++) {
       const z = base + lerp(k === 0 ? 800 : 300, 2150, rnd(i, 7));
-      const d = -lerp(34, 105, rnd(i, 8));
+      const d = -lerp(40, 111, rnd(i, 8));
       const s = t.road.spot(z);
       const beyond = t.natural(s.x + Math.cos(s.heading) * (d - 34), s.z - Math.sin(s.heading) * (d - 34));
       if (beyond < 1 && tryLot('lighthouse', z, d, 8, 8)) break;
@@ -208,8 +204,8 @@ export function structuresAt(t: Terrain, k: number): Structure[] {
  * 크기는 assets/blender/structures.py 와 맞춘다 (tests/models.test.ts 가 확인한다).
  */
 export const SOLIDS: Partial<Record<StructureKind, readonly (readonly [number, number, number, number, number])[]>> = {
-  portal: [[10.6, -0.5, 2.9, 0.6, 9], [-10.6, -0.5, 2.9, 0.6, 9]],
-  rest: [[-27.5, 12, 4.2, 8, 4], [-12, 20, 0.25, 0.25, 6], [-24, -20, 1.2, 1.2, 2.5], [-24, -28, 1.2, 1.2, 2.5]],
+  portal: [[16, -0.5, 2.9, 0.6, 12], [-16, -0.5, 2.9, 0.6, 12]],
+  rest: [[-32.9, 12, 4.2, 8, 4], [-17.4, 20, 0.25, 0.25, 6], [-29.4, -20, 1.2, 1.2, 2.5], [-29.4, -28, 1.2, 1.2, 2.5]],
   lighthouse: [[0, 0, 2.7, 2.7, 18]],
   house_a: [[0, 0, 5, 4, 6]],
   house_b: [[0, 0, 4, 3.5, 8]],

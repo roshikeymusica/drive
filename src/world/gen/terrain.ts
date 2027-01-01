@@ -1,11 +1,12 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { fbm, noise1, noise2 } from '../../core/random';
 import { Road, SEGMENT, bankOf } from './road';
-import { LOT_BLEND, LOT_EDGE, carve, depthIn, junctionNear, lotsAt, type Junction, type Lot } from './sites';
+import { LOT_BLEND, carve, depthIn, junctionNear, lotsAt, type Junction, type Lot } from './sites';
+import { FLAT_HALF, LOT_EDGE } from './width';
 
-/** 길 옆으로 이만큼은 길 높이에 맞춰 평평하게 깎는다 */
-export const FLAT_HALF = 12;
-const BLEND = 26; // 그 바깥에서 원래 지형으로 돌아가는 폭
+const BLEND = 26; // 평평하게 깎은 곳 바깥에서 원래 지형으로 돌아가는 폭
+/** 언덕 쪽 절벽은 여기서부터 선다 */
+const CLIFF_FROM = FLAT_HALF + 5;
 export const SEA_FLOOR = -24;
 /** 길에서 바다 쪽으로 이보다 멀면 물속뿐이다 */
 export const SEA_LIMIT = 760;
@@ -18,7 +19,7 @@ export class Terrain {
   constructor(readonly seed: number) {
     this.road = new Road(seed);
     this.road.railNeeded = (x, z, heading, y) =>
-      this.natural(x - Math.cos(heading) * 30, z + Math.sin(heading) * 30) < y - 3.5;
+      this.natural(x - Math.cos(heading) * 36, z + Math.sin(heading) * 36) < y - 3.5;
   }
 
   /** 0: 완만한 비탈, 1: 깎아지른 절벽 */
@@ -60,16 +61,16 @@ export class Terrain {
       h += 230 * smoothstep(260, 1300, q) * noise2(s, x / 760, z / 760, 32);
       h += (fbm(s, x / 150, z / 150, 33, 4) - 0.5) * 46 * smoothstep(14, 160, q);
       const cliff = this.cliffiness(z, 37);
-      if (cliff > 0 && q > 17) {
+      if (cliff > 0 && q > CLIFF_FROM) {
         const top = 13 + 24 * noise1(s, z / 130, 38);
-        const edge = 17 + 9 * noise1(s, z / 37, 39);
+        const edge = CLIFF_FROM + 9 * noise1(s, z / 37, 39);
         h += cliff * top * smoothstep(edge, edge + 15, q);
         h += cliff * (noise2(s, x / 11, z / 11, 40) - 0.5) * 6 * smoothstep(edge, edge + 8, q) * (1 - smoothstep(60, 120, q));
       }
       return h;
     }
     const out = -q;
-    const width = 48 + 165 * noise1(s, z / 520, 41) ** 2 + 22 * (noise1(s, z / 58, 42) - 0.5);
+    const width = FLAT_HALF + 36 + 165 * noise1(s, z / 520, 41) ** 2 + 22 * (noise1(s, z / 58, 42) - 0.5);
     const t = out / width;
     const slope = 1 - smoothstep(0.04, 1, t);
     const cliff = 1 - smoothstep(0.64, 0.97, t);

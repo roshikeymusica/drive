@@ -1,9 +1,10 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
-import { RAIL_D, SEGMENT, bankOf } from './road';
+import { SEGMENT, bankOf } from './road';
 import { FIXTURES, beside, fixturesAt, polePair, type FixtureKind } from './roadside';
 import { BUSHES, CLIFFS, CLIFF_CELL, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, isTree, plantAt } from './plants';
-import { BORE_LENGTH, LOT_EDGE, daylight, depthIn } from './sites';
+import { BORE_LENGTH, daylight, depthIn } from './sites';
+import { LOT_EDGE, PAVED_HALF, RAIL_D, SHOULDER } from './width';
 import { SEA_LIMIT, type Terrain } from './terrain';
 
 /**
@@ -132,6 +133,7 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
   const colors = new Float32Array(count * 3);
   const middle = t.junction(z0 + CHUNK / 2) ?? t.junction(z0) ?? t.junction(z0 + CHUNK);
   const tunnel = middle?.kind === 'tunnel' && depthIn(middle, clamp(middle.z, z0, z0 + CHUNK)) > 0 && t.road.nearest(x0 + CHUNK / 2, clamp(middle.z, z0, z0 + CHUNK), CHUNK) !== null;
+  const FAR = 36; // 터널 구멍과 상관없는 먼 곳
   const bore = tunnel ? new Float32Array(count * 2) : null;
   for (let j = 0; j < side; j++) {
     for (let i = 0; i < side; i++) {
@@ -149,9 +151,9 @@ function buildGround(t: Terrain, x0: number, z0: number, detail: number): ChunkD
       normals[v + 2] = -gz / len;
       paint(colors, v, t, x0 + i * step, z0 + j * step, y, 1 / len);
       if (bore) {
-        const hit = t.road.nearest(x0 + i * step, z0 + j * step, 30);
-        bore[(v / 3) * 2] = hit ? hit.d : 30;
-        bore[(v / 3) * 2 + 1] = hit ? y - hit.y : 30;
+        const hit = t.road.nearest(x0 + i * step, z0 + j * step, FAR);
+        bore[(v / 3) * 2] = hit ? hit.d : FAR;
+        bore[(v / 3) * 2 + 1] = hit ? y - hit.y : FAR;
       }
     }
   }
@@ -224,10 +226,10 @@ function paint(out: Float32Array, v: number, t: Terrain, x: number, z: number, y
   groundTint(out, v, t, x, z);
   const rock = 1 - smoothstep(0.68, 0.84, up + (noise2(t.seed, x / 23, z / 23, 62) - 0.5) * 0.12);
   const sand = (1 - smoothstep(2, 5, y)) * smoothstep(0.7, 0.9, up);
-  const hit = t.road.nearest(x, z, 13);
+  const hit = t.road.nearest(x, z, SHOULDER + 6);
   const j = t.junction(z);
   const inside = j ? depthIn(j, z) : -1;
-  let gravel = hit && !(inside > 3 && j!.kind !== 'rest') ? 1 - smoothstep(6.5, 11, Math.abs(hit.d)) : 0;
+  let gravel = hit && !(inside > 3 && j!.kind !== 'rest') ? 1 - smoothstep(SHOULDER, SHOULDER + 4.5, Math.abs(hit.d)) : 0;
   if (j?.kind === 'rest' && inside > -14) {
     const d = t.road.nearest(x, z, LOT_EDGE + 8)?.d ?? 1;
     if (d < 0) gravel = Math.max(gravel, (1 - smoothstep(LOT_EDGE, LOT_EDGE + 6, -d)) * smoothstep(-14, -4, inside));
@@ -242,7 +244,9 @@ function paint(out: Float32Array, v: number, t: Terrain, x: number, z: number, y
 }
 
 /** 길의 좌우 단면: [중심에서 거리, 높이 차이] 양 끝은 땅속으로 내린다 */
-const SECTION = [[-6.5, -0.7], [-6.1, 0], [0, 0], [6.1, 0], [6.5, -0.7]] as const;
+const SECTION = [
+  [-SHOULDER, -0.7], [-PAVED_HALF, 0], [-PAVED_HALF / 2, 0], [0, 0], [PAVED_HALF / 2, 0], [PAVED_HALF, 0], [SHOULDER, -0.7],
+] as const;
 
 function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: PropKind) => InstanceList): RoadStrip | null {
   const pos: number[] = [];
@@ -286,7 +290,7 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
       }
       if (lod < 2) {
         const edge = (p: number) => {
-          const e = beside(r, p, RAIL_D);
+          const e = beside(r, p, -RAIL_D);
           return [e.x - x0, e.y, e.z - z0] as const;
         };
         if (t.road.hasRail(r, i)) {

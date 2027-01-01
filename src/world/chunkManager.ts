@@ -3,6 +3,7 @@ import ChunkWorker from './chunkWorker?worker&inline';
 import type { ChunkRequest } from './chunkWorker';
 import { CHUNK, LOD_CELLS, PROPS, SCATTER, generateChunk, groundIndex, type ChunkData, type PropKind } from './gen/chunk';
 import { Terrain } from './gen/terrain';
+import { BORE_TOP, INSIDE_HALF } from './gen/width';
 import { groundMaterial, roadMaterial } from './materials';
 import type { Broken } from './obstacles';
 import type { PropModel } from './props';
@@ -29,13 +30,15 @@ const keyOf = (cx: number, cz: number) => `${cx},${cz}`;
 function splitByBore(index: ArrayLike<number>, bore: Float32Array): [number[], number[]] {
   const plain: number[] = [];
   const edge: number[] = [];
+  const wide = INSIDE_HALF - 0.05;
   for (let i = 0; i < index.length; i += 3) {
     const tri = [index[i]!, index[i + 1]!, index[i + 2]!];
     const d = tri.map((v) => bore[v * 2]!);
     const h = tri.map((v) => bore[v * 2 + 1]!);
     const [d0, d1, h0, h1] = [Math.min(...d), Math.max(...d), Math.min(...h), Math.max(...h)];
-    if (d0 > 7.55 || d1 < -7.55 || h0 > 7.6 || h1 < -0.05) plain.push(...tri);
-    else if (d0 < -7.5 || d1 > 7.5 || h0 < 0 || h1 > 7.5) edge.push(...tri);
+    // materials.ts 의 groundMaterial 이 구멍 내는 네모와 같아야 한다
+    if (d0 > wide || d1 < -wide || h0 > BORE_TOP || h1 < -0.05) plain.push(...tri);
+    else if (d0 < -wide + 0.05 || d1 > wide - 0.05 || h0 < 0 || h1 > BORE_TOP - 0.1) edge.push(...tri);
   }
   return [plain, edge];
 }

@@ -6,9 +6,9 @@ import { defaultTuning } from '../src/config/tuning';
 import { seedFromText } from '../src/core/random';
 import { collide } from '../src/vehicle/collision';
 import { createCar } from '../src/vehicle/physics';
-import { ROAD_HALF } from '../src/world/gen/road';
 import { BORE_LENGTH, DECK_LENGTH, HALF, HOUSES, JUNCTIONS, SOLIDS, STRUCTURES, junctionAt, structuresAt, type Structure } from '../src/world/gen/sites';
 import { Terrain } from '../src/world/gen/terrain';
+import { BORE_TOP, BRIDGE_WALL, INSIDE_HALF, PAVED_HALF, RAIL_D, TUNNEL_WALL } from '../src/world/gen/width';
 import { Broken, Obstacles } from '../src/world/obstacles';
 import { WorldGround } from '../src/world/worldGround';
 
@@ -37,14 +37,14 @@ it('터널 위에는 산이 덮여 있고, 다리 밑은 비어 있고, 차는 �
       const j = junctionAt(seed, k)!;
       if (j.kind === 'rest') continue;
       for (let z = j.z - j.half + 16; z <= j.z + j.half - 16; z += 7) {
-        for (const d of [-8, -5, 0, 5, 8]) {
+        for (const d of [-INSIDE_HALF - 0.5, -PAVED_HALF, -5, 0, 5, PAVED_HALF, INSIDE_HALF + 0.5]) {
           const p = t.road.spot(z);
           const x = p.x + Math.cos(p.heading) * d;
           const zz = z - Math.sin(p.heading) * d;
           const land = t.height(x, zz);
-          if (j.kind === 'tunnel') expect(land - p.y, `터널 ${k} z${z} d${d}`).toBeGreaterThan(8);
+          if (j.kind === 'tunnel') expect(land - p.y, `터널 ${k} z${z} d${d}`).toBeGreaterThan(BORE_TOP + 0.4);
           else expect(land, `다리 ${k} z${z} d${d}`).toBeLessThan(p.y - 1.5);
-          if (Math.abs(d) > 5.5) continue;
+          if (Math.abs(d) > PAVED_HALF) continue;
           expect(Math.abs(ground.height(x, zz, p.y + 0.5) - p.y)).toBeLessThan(0.5);
           expect(ground.paved(x, zz, p.y + 0.5)).toBe(true);
           if (j.kind === 'tunnel') expect(Math.abs(ground.height(x, zz, land + 1) - land)).toBeLessThan(3); // 산 위에 선 차
@@ -70,7 +70,7 @@ it('집과 등대는 길을 막지 않고, 평평한 마당에 서 있고, 벽�
           // 벽의 네 모서리가 차로에서 떨어져 있다
           for (const a of [-1, 1]) for (const b of [-1, 1]) {
             const [x, z] = at(s, l + a * hl, f + b * hf);
-            expect(t.road.nearest(x, z, ROAD_HALF + 1.2), `${s.kind} ${k}`).toBeNull();
+            expect(t.road.nearest(x, z, RAIL_D), `${s.kind} ${k}`).toBeNull();
           }
           // 옆에서 천천히 들이받으면 벽 앞에서 멈춘다
           const [wx, wz] = at(s, l, f + hf + 1.4);
@@ -139,4 +139,46 @@ it('구조물 모델: 세 단계 모형이 다 있고, 2만 이하이고, 게임
   expect(info('arch').max[2]).toBeGreaterThan(HALF.bridge);
   expect(HALF.tunnel * 2).toBe(BORE_LENGTH * 19);
   for (const t of root.listTextures()) expect(t.getMimeType()).toBe('image/ktx2');
+});
+
+it('터널 벽과 다리 난간은 보이는 자리와 부딪히는 자리가 같다', async () => {
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  const root = (await io.read('public/models/structures.glb')).getRoot();
+  /** 차 높이(바닥에서 0.3~1.3m)를 지나는 삼각형 가운데 길에 가장 가까운 거리 */
+  const inner = (name: string) => {
+    const node = root.listNodes().find((n) => n.getName() === name)!;
+    const m = node.getWorldMatrix();
+    let best = Infinity;
+    for (const p of node.getMesh()!.listPrimitives()) {
+      const pos = p.getAttribute('POSITION')!;
+      const index = p.getIndices()!.getArray()!;
+      const at = (i: number) => { const e = pos.getElement(i, []); return [0, 1].map((a) => m[a]! * e[0]! + m[a + 4]! * e[1]! + m[a + 8]! * e[2]! + m[a + 12]!); };
+      for (let i = 0; i < index.length; i += 3) {
+        const t = [0, 1, 2].map((k) => at(index[i + k]!));
+        if (Math.max(...t.map((v) => v[1]!)) < 0.3 || Math.min(...t.map((v) => v[1]!)) > 1.3) continue;
+        best = Math.min(best, ...t.map((v) => Math.abs(v[0]!)));
+      }
+    }
+    return best;
+  };
+  for (const [kind, wall] of [['bore', TUNNEL_WALL], ['deck', BRIDGE_WALL]] as const) {
+    for (const k of ['', '_mid']) {
+      expect(inner(kind + k), kind + k).toBeGreaterThan(wall - 0.15);
+      expect(inner(kind + k), kind + k).toBeLessThan(wall + 0.35);
+    }
+  }
+  for (const seed of SEEDS) {
+    const g = new WorldGround(seed);
+    for (let k = 1; k <= 3; k++) {
+      const j = junctionAt(seed, k)!;
+      if (j.kind === 'rest') continue;
+      const wall = j.kind === 'tunnel' ? TUNNEL_WALL : BRIDGE_WALL;
+      for (const side of [1, -1]) {
+        const p = g.terrain.road.spot(j.z);
+        const hit = (d: number) => g.rail(p.x + side * Math.cos(p.heading) * d, j.z - side * Math.sin(p.heading) * d, p.y + 0.1);
+        expect(hit(wall - 1.1)).toBeNull(); // 차 옆면이 벽에 닿기 전
+        expect(hit(wall)!.depth).toBeCloseTo(0.95, 1);
+      }
+    }
+  }
 });
