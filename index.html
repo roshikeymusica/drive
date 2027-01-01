@@ -6,6 +6,21 @@
     <title>Drive</title>
     <meta name="claude:search" content="브라우저에서 달리는 3D 드라이브 게임. 키보드나 게임패드로 차를 몰고 드리프트하며 노을 지는 길을 달린다. 자유 주행, 기록 재기, AI 11대와의 레이스, 친구와의 일대일 대결이 있다. Arcade driving game, racing, multiplayer, drift, sunset." />
     <link rel="stylesheet" href="/src/ui/style.css" />
+    <script>
+      // 브라우저가 기억해 둔 예전 페이지로 열렸으면 새 버전으로 다시 연다. 예전 게임 파일이 이미 지워졌어도 되게 여기 둔다
+      (() => {
+        let touched = false; // 이미 누르기 시작했으면 끊지 않는다
+        for (const type of ['keydown', 'pointerdown']) addEventListener(type, () => { touched = true; }, { once: true });
+        fetch(location.pathname, { cache: 'reload' }).then((r) => (r.ok ? r.text() : '')).then((html) => {
+          const game = (page) => page.querySelector('script[type=module][src]')?.getAttribute('src');
+          const mine = game(document);
+          const latest = game(new DOMParser().parseFromString(html, 'text/html'));
+          if (!mine || !latest || mine === latest || touched || sessionStorage.getItem('drive.update') === latest) return;
+          sessionStorage.setItem('drive.update', latest); // 같은 버전으로는 한 번만 다시 연다
+          location.reload();
+        }).catch(() => {}); // 확인하지 못하면 그대로 달린다
+      })();
+    </script>
   </head>
   <body>
     <canvas id="view"></canvas>
