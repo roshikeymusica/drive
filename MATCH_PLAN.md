@@ -73,15 +73,16 @@ Free(기존), AI Match, Duel Match 세 모드로 나눈다. 아래 "정해진 �
 
 - 길 중심선을 만드는 방식은 바꾸지 않는다. 같은 시드면 코스 모양은 그대로이고, 길가의 나무나 집 자리만 달라진다.
 - 폭이 여러 파일에 숫자로 흩어져 있다. 먼저 한곳의 상수로 모은 다음 값을 바꾼다.
-  - `gen/road.ts`: `ROAD_HALF`, `LANE`, `RAIL_D`
-  - `gen/chunk.ts`: `SECTION`, `paint` 의 자갈 폭
-  - `worldGround.ts`: `PAVED_HALF`, `height` 의 6.5 와 6.15, `rail` 의 7.05, 6.75, 8.6, `confine` 의 6.7
+  - `gen/road.ts`: `ROAD_HALF`, `LANE`, `RAIL_D`. `ROAD_HALF` 는 5.5 라 실제 포장 끝(6.1)과 다르고 테스트만 쓴다. 이참에 하나로 맞춘다
+  - `gen/chunk.ts`: `SECTION`, `paint` 의 자갈 폭과 길을 찾는 거리 13
+  - `worldGround.ts`: `PAVED_HALF`, `deck` 이 길을 찾는 거리 9(그대로 두면 터널과 다리에서 바깥 차로가 길로 안 잡힌다), `height` 의 6.5 와 6.15, `rail` 의 7.05, 6.75, 8.6, `confine` 의 6.7
   - `gen/sites.ts`: `INSIDE_HALF`, `LOT_EDGE`, `SOLIDS`, 집이 놓이는 최소 거리
   - `gen/terrain.ts`: `FLAT_HALF`, 절벽이 시작되는 17m
   - `gen/roadside.ts`: 기둥, 가로등, 표지판, 전봇대 거리
   - `gen/plants.ts`, `gen/grass.ts`: 길을 피하는 거리
   - `chunkManager.ts`: `splitByBore` 의 7.5 와 7.55
-  - `materials.ts`: `roadMaterial` 의 차선 그림과 바퀴 자국(2.75)
+  - `materials.ts`: `roadMaterial` 의 차선 그림과 바퀴 자국(2.75), `groundMaterial` 의 터널 구멍 크기 7.55 와 7.6(`splitByBore` 와 같아야 한다)
+  - `atmosphere.ts`: 터널 조명 자리 3.7 과 6.7 (`tunnelLamps` 와 차에 비치는 빛, 두 군데)
   - 테스트에 적힌 거리들
 - `obstacles.ts` 의 `near` 는 길에서 14m 안만 길가 시설을 찾는다. 시설이 밖으로 밀려나므로 같이 늘린다.
 - 차선은 가운데 노란 선, 한쪽에 흰 점선 두 줄, 바깥쪽 흰 실선.
