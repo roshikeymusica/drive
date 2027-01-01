@@ -1,0 +1,80 @@
+import { QUALITY, type QualityName } from '../render/quality';
+import { presetToggles, saveSettings, type Settings } from './settings';
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+
+interface Handlers {
+  onGraphics: () => void;
+  onSound: () => void;
+  onRecover: () => void;
+  onTuning: () => void;
+}
+
+/** Esc 메뉴. 열려 있는 동안 차는 멈춰 있고 바다와 풀만 움직인다. */
+export class Menu {
+  private readonly dialog = $<HTMLDialogElement>('#menu');
+
+  constructor(private readonly settings: Settings, private readonly on: Handlers) {
+    const close = () => this.dialog.close();
+    $('#menu-open').addEventListener('click', () => this.open());
+    $('#menu-resume').addEventListener('click', close);
+    $('#menu-recover').addEventListener('click', () => { close(); on.onRecover(); });
+    $('#menu-tuning').addEventListener('click', () => { close(); on.onTuning(); });
+    this.dialog.addEventListener('click', (e) => {
+      if (e.target === this.dialog) close(); // 바깥을 누르면 닫기
+    });
+    this.dialog.addEventListener('close', () => (document.activeElement as HTMLElement | null)?.blur());
+
+    const preset = $<HTMLSelectElement>('#set-quality');
+    preset.replaceChildren(...Object.entries(QUALITY).map(([value, q]) => new Option(q.label, value)));
+    preset.addEventListener('change', () => {
+      const quality = preset.value as QualityName;
+      Object.assign(settings, { quality }, presetToggles(quality));
+      this.changed('graphics');
+    });
+    for (const key of ['shadows', 'ssao', 'motionBlur'] as const) {
+      const box = $<HTMLInputElement>(`#set-${key}`);
+      box.addEventListener('change', () => { settings[key] = box.checked; this.changed('graphics'); });
+    }
+    for (const key of ['volume', 'engine', 'ambience', 'shake'] as const) {
+      const bar = $<HTMLInputElement>(`#set-${key}`);
+      bar.addEventListener('input', () => { settings[key] = Number(bar.value) / 100; this.changed('sound'); });
+    }
+    this.refresh();
+  }
+
+  private changed(what: 'graphics' | 'sound'): void {
+    saveSettings(this.settings);
+    this.refresh();
+    if (what === 'graphics') this.on.onGraphics();
+    else this.on.onSound();
+  }
+
+  private refresh(): void {
+    const s = this.settings;
+    $<HTMLSelectElement>('#set-quality').value = s.quality;
+    for (const key of ['shadows', 'ssao', 'motionBlur'] as const) $<HTMLInputElement>(`#set-${key}`).checked = s[key];
+    for (const key of ['volume', 'engine', 'ambience', 'shake'] as const) {
+      const v = Math.round(s[key] * 100);
+      $<HTMLInputElement>(`#set-${key}`).value = String(v);
+      $(`#set-${key}-value`).textContent = `${v}%`;
+    }
+  }
+
+  get isOpen(): boolean {
+    return this.dialog.open;
+  }
+
+  open(): void {
+    if (!this.dialog.open) this.dialog.showModal();
+  }
+
+  close(): void {
+    this.dialog.close();
+  }
+
+  toggle(): void {
+    if (this.dialog.open) this.close();
+    else this.open();
+  }
+}

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Drive</title>
+    <meta name="claude:search" content="브라우저에서 달리는 3D 드라이브 게임. 키보드나 게임패드로 차를 몰고 드리프트하며 노을 풍경을 구경한다. 점수와 순위는 없다. Arcade driving game, drift, sunset." />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="speed"><b>0</b><span>km/h</span></div>
+    <div id="help">
+      <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 또는 방향키로 운전</p>
+      <p><kbd>Space</kbd> 꺾으면서 누르면 드리프트</p>
+      <p><kbd>R</kbd> 도로로 복귀</p>
+      <p><kbd>Esc</kbd> 메뉴</p>
+    </div>
+    <button id="menu-open" type="button">메뉴</button>
+    <dialog id="menu" aria-labelledby="menu-title">
+      <div class="panel">
+        <header>
+          <h1 id="menu-title">잠시 멈춤</h1>
+          <button id="menu-resume" type="button" class="main" autofocus>계속 달리기</button>
+          <button id="menu-recover" type="button">도로로 복귀</button>
+        </header>
+        <section>
+          <h2>맵</h2>
+          <form id="seed" autocomplete="off">
+            <label for="seed-input">시드</label>
+            <input id="seed-input" type="text" maxlength="40" spellcheck="false" />
+            <button type="submit">이동</button>
+            <button type="button" id="seed-random">랜덤</button>
+            <button type="button" id="seed-copy">링크 복사</button>
+          </form>
+        </section>
+        <div class="columns">
+        <section>
+          <h2>그래픽</h2>
+          <label class="row">품질 <select id="set-quality"></select></label>
+          <label class="row">그림자 <input id="set-shadows" type="checkbox" /></label>
+          <label class="row">구석 그늘 (SSAO) <input id="set-ssao" type="checkbox" /></label>
+          <label class="row">모션 블러 <input id="set-motionBlur" type="checkbox" /></label>
+          <label class="row">카메라 흔들림 <span><input id="set-shake" type="range" min="0" max="100" step="5" /><output id="set-shake-value"></output></span></label>
+        </section>
+        <section>
+          <h2>소리</h2>
+          <label class="row">전체 <span><input id="set-volume" type="range" min="0" max="100" step="5" /><output id="set-volume-value"></output></span></label>
+          <label class="row">차 <span><input id="set-engine" type="range" min="0" max="100" step="5" /><output id="set-engine-value"></output></span></label>
+          <label class="row">바람과 파도 <span><input id="set-ambience" type="range" min="0" max="100" step="5" /><output id="set-ambience-value"></output></span></label>
+        </section>
+        </div>
+        <section>
+          <h2>조작법</h2>
+          <table>
+            <thead><tr><th></th><th>키보드</th><th>게임패드</th></tr></thead>
+            <tbody>
+              <tr><th>가속 / 브레이크, 후진</th><td>W / S, ↑ / ↓</td><td>RT / LT</td></tr>
+              <tr><th>핸들</th><td>A / D, ← / →</td><td>왼쪽 스틱</td></tr>
+              <tr><th>드리프트</th><td>꺾으면서 Space</td><td>A 또는 RB</td></tr>
+              <tr><th>도로로 복귀</th><td>R</td><td>Y</td></tr>
+              <tr><th>메뉴</th><td>Esc</td><td>Start</td></tr>
+            </tbody>
+          </table>
+          <button id="menu-tuning" type="button">조작감 세부 조절 <kbd>`</kbd></button>
+        </section>
+      </div>
+    </dialog>
+    <div id="fade"></div>
+    <div id="loading">길을 만드는 중 <b>0%</b></div>
+    <div id="focus" hidden>화면을 클릭하면 조작할 수 있어요</div>
+    <div id="error" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

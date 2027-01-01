@@ -1,0 +1,326 @@
+import * as THREE from 'three';
+import { Sound } from './audio/sound';
+import { FixedStep } from './core/fixedStep';
+import { Input } from './core/input';
+import { DEG, clamp, smoothstep } from './core/math';
+import { RenderOrigin } from './core/origin';
+import { seedFromText } from './core/random';
+import { Burst } from './fx/burst';
+import { TireFx } from './fx/tireFx';
+import { Pipeline } from './render/pipeline';
+import { AutoResolution, guessQuality } from './render/quality';
+import { DebugPanel, loadTuning } from './ui/debugPanel';
+import { Menu } from './ui/menu';
+import { SeedBar, randomSeed, seedFromUrl } from './ui/seedBar';
+import { effectiveQuality, loadSettings } from './ui/settings';
+import { CarVisual, createPlaceholderCar } from './vehicle/carModel';
+import { ChaseCamera } from './vehicle/chaseCamera';
+import { collide, type Hit } from './vehicle/collision';
+import { createCar, interpolateCar, sinkCar, stepCar, type CarInput } from './vehicle/physics';
+import { CoastWorld } from './world/coastWorld';
+import { Obstacles } from './world/obstacles';
+import { WorldGround } from './world/worldGround';
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+const IDLE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+
+// 물에 빠졌을 때: 어두워지기 시작, 완전히 어두워져 길로 옮김, 다시 밝아짐 (초)
+const SINK_FADE = 0.3;
+const SINK_MOVE = 1;
+const SINK_END = 1.6;
+
+function start(): void {
+  const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('#view'), antialias: false, powerPreference: 'high-performance' });
+  renderer.shadowMap.enabled = true;
+
+  const tuning = loadTuning();
+  const settings = loadSettings(() => guessQuality(renderer.getContext()));
+  const panel = new DebugPanel(tuning);
+  const input = new Input();
+  const clock = new FixedStep();
+  const origin = new RenderOrigin();
+  const firstSeed = seedFromUrl() ?? randomSeed();
+  const world = new CoastWorld(renderer, seedFromText(firstSeed));
+  let ground = new WorldGround(seedFromText(firstSeed));
+  let obstacles = new Obstacles(ground.terrain, world.broken);
+  const visual = new CarVisual(createPlaceholderCar());
+  const chase = new ChaseCamera();
+  const tires = new TireFx();
+  const burst = new Burst();
+  world.scene.add(visual.root, tires.group, burst.points);
+
+  // 물리 상태 둘(직전, 현재)과 그 사이를 이은 화면용 하나
+  let car = createCar();
+  let before = { ...car };
+  const shown = { ...car };
+  /** 물에 빠진 뒤 지난 시간. 평소에는 null */
+  let sinking: number | null = null;
+
+  // ---- 화면 크기와 그래픽 옵션
+  const auto = new AutoResolution();
+  const pipeline = new Pipeline(renderer, effectiveQuality(settings));
+  const resize = () => {
+    const quality = effectiveQuality(settings);
+    const w = innerWidth;
+    const h = Math.max(1, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, quality.maxPixelRatio));
+    renderer.setSize(w, h, false);
+    chase.resize(w, h);
+    pipeline.resize(quality, auto.scale);
+  };
+  const applyGraphics = () => {
+    auto.reset();
+    world.setQuality(effectiveQuality(settings));
+    resize();
+  };
+  addEventListener('resize', resize);
+  applyGraphics();
+
+  // ---- 소리: 브라우저는 키나 마우스를 한 번 눌러야 소리를 허락한다
+  let audio: AudioContext | null = null;
+  let sound: Sound | null = null;
+  const wakeAudio = () => {
+    if (!audio) {
+      try {
+        audio = new AudioContext();
+        sound = new Sound(audio);
+        sound.setVolumes({ master: 0, engine: settings.engine, ambience: settings.ambience });
+      } catch (e) {
+        console.warn('소리를 켤 수 없음', e);
+        removeEventListener('keydown', wakeAudio);
+        removeEventListener('pointerdown', wakeAudio);
+        return;
+      }
+    }
+    if (audio.state === 'suspended' && !document.hidden) void audio.resume();
+  };
+  addEventListener('keydown', wakeAudio);
+  addEventListener('pointerdown', wakeAudio);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) void audio?.suspend();
+    else void audio?.resume();
+  });
+
+  // ---- 차를 길 위에 놓기
+  const putOnRoad = (x: number, z: number, heading: number) => {
+    const p = ground.recover(x, z, heading);
+    car = { ...createCar(p.x, p.z, p.heading), y: p.y };
+    before = { ...car };
+    chase.snap(car);
+    pipeline.cut();
+    tires.breakTrail();
+  };
+  const recover = () => {
+    if (sinking === null) putOnRoad(car.x, car.z, car.heading);
+  };
+
+  // ---- 메뉴
+  const menu = new Menu(settings, {
+    onGraphics: applyGraphics,
+    onSound: () => {},
+    onRecover: recover,
+    onTuning: () => panel.toggle(),
+  });
+  input.onReset = recover;
+  input.onTogglePanel = () => panel.toggle();
+  input.onMenu = () => menu.toggle();
+  $('#view').addEventListener('pointerdown', () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.focus();
+  });
+  const menuButton = $('#menu-open');
+  let mouseIdle = 0;
+  addEventListener('pointermove', () => { mouseIdle = 0; });
+  const focusHint = $('#focus');
+  const showFocus = () => { focusHint.hidden = document.hasFocus(); };
+  addEventListener('focus', showFocus);
+  addEventListener('blur', showFocus);
+  showFocus();
+
+  // ---- 시드가 바뀌면 새 길의 출발점에서 다시 시작한다
+  const loading = $('#loading');
+  const loadingText = $('#loading b');
+  const fade = $('#fade');
+  let waiting = true;
+  const seedBar = new SeedBar((text) => {
+    const seed = seedFromText(text);
+    world.setSeed(seed);
+    ground = new WorldGround(seed);
+    obstacles = new Obstacles(ground.terrain, world.broken);
+    sinking = null;
+    putOnRoad(ground.terrain.road.xAt(30), 30, 0);
+    waiting = true;
+    loading.classList.remove('off');
+    menu.close();
+  });
+  seedBar.set(firstSeed);
+
+  const floor = (x: number, z: number) => ground.height(x + origin.x, z + origin.z);
+
+  /** 부딪힌 결과를 화면과 소리로 보여 준다 */
+  const react = ({ obstacle: o, kind, speed }: Hit) => {
+    const at: [number, number, number] = [o.plant.x - origin.x, o.plant.y, o.plant.z - origin.z];
+    const k = clamp(speed / 40, 0.15, 1);
+    chase.kick(kind === 'break' ? k * 0.7 : k);
+    if (kind === 'bump') {
+      sound?.play('thud', k);
+      burst.emit('dust', 10 + k * 20, [at[0], at[1] + 0.6, at[2]], [0.6, 0.4], [car.vx * 0.2, 1.5, car.vz * 0.2], 2);
+      return;
+    }
+    world.broken.add(o.gx, o.gz);
+    world.chunks.hide(o.gx, o.gz);
+    world.wreckage.add(o.plant, car.vx, car.vz, (x, z) => ground.height(x, z));
+    sound?.play('crack', k);
+    const push: [number, number, number] = [car.vx * 0.45, 3, car.vz * 0.45];
+    burst.emit('wood', 30 + k * 30, [at[0], at[1] + 0.8, at[2]], [0.3, 0.5], push, 4);
+    const crown = o.plant.kind === 'pine' ? 6.3 : 4;
+    burst.emit('leaf', 50 + k * 60, [at[0], at[1] + crown * o.plant.sy, at[2]], [1.8 * o.plant.sx, 1.6], [car.vx * 0.2, 1, car.vz * 0.2], 3);
+  };
+
+  const splash = () => {
+    sinking = 0;
+    const speed = Math.hypot(car.vx, car.vz, car.vy);
+    const k = clamp(speed / 35, 0.3, 1);
+    sound?.play('splash', k);
+    chase.kick(k * 0.6);
+    const at: [number, number, number] = [car.x - origin.x, 0.2, car.z - origin.z];
+    burst.emit('water', 260 + k * 240, at, [1.6, 0.2], [car.vx * 0.25, 4 + k * 5, car.vz * 0.25], 3.5 + k * 3);
+  };
+
+  // 파도 소리: 바다까지의 거리를 가끔만 다시 잰다
+  let sea = 0;
+  const listenSea = () => {
+    let shore = 320;
+    for (let d = 15; d < 320; d += 20) {
+      if (ground.terrain.natural(shown.x - d, shown.z) < 0.5) { shore = d; break; }
+    }
+    sea = Math.exp(-shore / 130) * Math.exp(-Math.max(shown.y, 0) / 45);
+  };
+
+  const speedText = $('#speed b');
+  const help = $('#help');
+  let driven = 0;
+  let fps = 60;
+  let statTimer = 1;
+  let sparkTimer = 0;
+  let last = performance.now();
+
+  const frame = (now: number) => {
+    const raw = (now - last) / 1000;
+    const real = Math.min(raw, 0.1);
+    last = now;
+    const paused = menu.isOpen;
+    input.enabled = !paused;
+    const dt = paused ? 0 : real;
+    const pressed = input.read(); // 멈춰 있어도 게임패드 Start 는 읽어야 한다
+    const keys = waiting || paused || sinking !== null ? IDLE : pressed;
+
+    const alpha = clock.advance(dt, (step) => {
+      Object.assign(before, car);
+      if (sinking !== null) {
+        sinkCar(car, step, Math.max(ground.height(car.x, car.z), -6));
+        return;
+      }
+      stepCar(car, keys, tuning, step, ground);
+      if (!car.paved) collide(car, obstacles.near(car.x, car.z), tuning).forEach(react);
+      if (car.y < -0.35) splash();
+    });
+    if (sinking !== null) {
+      const was = sinking;
+      sinking += dt;
+      if (was < SINK_MOVE && sinking >= SINK_MOVE) putOnRoad(car.x, car.z, car.heading);
+      if (sinking >= SINK_END) sinking = null;
+      const s = sinking ?? SINK_END;
+      fade.style.opacity = String(s < SINK_MOVE ? smoothstep(SINK_FADE, SINK_MOVE - 0.05, s) : 1 - smoothstep(SINK_MOVE + 0.1, SINK_END, s));
+    }
+    interpolateCar(shown, before, car, alpha);
+
+    origin.update(shown.x, shown.z, (dx, dz) => {
+      tires.shift(dx, dz);
+      burst.shift(dx, dz);
+      world.setOrigin(origin.x, origin.z);
+      pipeline.shift(dx, dz);
+    });
+    const px = shown.x - origin.x;
+    const pz = shown.z - origin.z;
+    visual.root.position.set(px, shown.y, pz);
+    visual.update(shown, keys.brake > 0 || keys.handbrake, tuning, dt);
+    chase.update(shown, px, pz, tuning, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake);
+    for (const fx of [tires, burst]) fx.setViewport(renderer.domElement.height * auto.scale, chase.camera.fov);
+    tires.update(shown, px, pz, keys.handbrake, dt, floor);
+    if (shown.scrape > 0.1 && (sparkTimer += dt * 90 * shown.scrape) > 1) {
+      const sx = Math.cos(shown.heading) * 1;
+      const sz = -Math.sin(shown.heading) * 1;
+      burst.emit('spark', Math.floor(sparkTimer), [px - sx, shown.y + 0.55, pz - sz], [0.5, 0.2], [shown.vx * 0.6, 1, shown.vz * 0.6], 3);
+      sparkTimer %= 1;
+    }
+    burst.update(dt);
+    world.wreckage.update(dt, (x, z) => ground.height(x, z));
+    world.update(shown.x, shown.z, px, shown.y, pz, chase.camera, real);
+    if (waiting) {
+      const p = world.chunks.progress(shown.x, shown.z, 700);
+      loadingText.textContent = `${Math.round(p * 100)}%`;
+      if (p === 1) {
+        waiting = false;
+        loading.classList.add('off');
+      }
+    }
+    pipeline.render(world.scene, chase.camera, visual.root, dt, tuning.motionBlur);
+    if (!waiting && !paused && auto.tick(raw)) pipeline.resize(effectiveQuality(settings), auto.scale);
+
+    const speed = Math.hypot(shown.vx, shown.vz);
+    if (sound) {
+      const quiet = paused || waiting;
+      sound.setVolumes({ master: quiet ? 0 : settings.volume, engine: settings.engine, ambience: settings.ambience });
+      const look = chase.camera.matrixWorld.elements;
+      sound.update({
+        speed, topSpeed: tuning.topSpeed, throttle: keys.throttle,
+        slide: clamp((Math.abs(shown.slip) - 0.08) / 0.55, 0, 1) * clamp((speed - 3) / 8, 0, 1),
+        paved: shown.paved, grounded: shown.grounded, scrape: shown.scrape,
+        sea, seaPan: -look[0]!, // 바다는 -X 쪽. 카메라 오른쪽 방향과 비교한다
+        underwater: sinking !== null && sinking < SINK_MOVE,
+      }, dt);
+    }
+
+    speedText.textContent = String(Math.round(speed * 3.6));
+    driven += speed * dt;
+    if (driven > 500) help.classList.add('off');
+    mouseIdle += dt;
+    menuButton.classList.toggle('off', mouseIdle > 2.5 && driven > 500);
+    if (real > 0) fps += (1 / real - fps) * 0.05;
+    if ((statTimer += real) > 0.25) {
+      statTimer = 0;
+      listenSea();
+      Object.assign(panel.stats, {
+        fps: Math.round(fps), slip: Math.round(shown.slip / DEG), chunks: world.chunks.stats.loaded,
+        size: pipeline.size, km: Math.round(shown.z / 100) / 10,
+      });
+    }
+  };
+  renderer.setAnimationLoop(frame);
+
+  if (import.meta.env.DEV) {
+    // 자동 확인용. 배포판에는 들어가지 않는다
+    Object.assign(window, {
+      __drive: {
+        renderer, origin, world, pipeline, chase, visual, auto, settings, applyGraphics, putOnRoad, Sound,
+        get car() { return car; },
+        set: (v: object) => { Object.assign(car, v); before = { ...car }; },
+        get ground() { return ground; },
+        get obstacles() { return obstacles; },
+        get waiting() { return waiting; },
+        get sinking() { return sinking; },
+        get audio() { return audio; },
+      },
+    });
+  }
+}
+
+try {
+  start();
+} catch (e) {
+  console.error(e);
+  const box = $('#error');
+  box.hidden = false;
+  box.textContent = '3D 화면을 켜지 못했어요. 브라우저 설정에서 하드웨어 가속을 켠 뒤 새로고침해 주세요.';
+}

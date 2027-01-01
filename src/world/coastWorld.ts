@@ -1,0 +1,98 @@
+import * as THREE from 'three';
+import { LOOK } from '../config/look';
+import type { Quality } from '../render/quality';
+import { SUN_DIR, SUN_LIGHT, bakeSky, shared } from './atmosphere';
+import { ChunkManager } from './chunkManager';
+import { GrassField } from './grass';
+import { setOrigin } from './materials';
+import { Broken } from './obstacles';
+import { createProps } from './props';
+import { Wreckage } from './wreckage';
+import { Sea } from './sea';
+import { Sky } from './sky';
+
+/** 화면에 보이는 세상 전부: 청크, 풀, 하늘, 바다, 해 */
+export class CoastWorld {
+  readonly scene = new THREE.Scene();
+  readonly chunks: ChunkManager;
+  readonly grass: GrassField;
+  readonly broken = new Broken();
+  readonly wreckage: Wreckage;
+  private readonly sun = new THREE.DirectionalLight();
+  private readonly sky = new Sky();
+  private readonly sea = new Sea();
+  private readonly forward = new THREE.Vector3();
+  private readonly right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
+  private readonly up = new THREE.Vector3().crossVectors(SUN_DIR, this.right);
+  private range = 75;
+
+  constructor(renderer: THREE.WebGLRenderer, seed: number) {
+    bakeSky(renderer);
+    this.scene.fog = new THREE.Fog(0xffffff); // 켜져 있다는 표시일 뿐, 실제 계산은 atmosphere.ts
+    this.scene.environment = this.sky.bakeEnvironment(renderer);
+    this.scene.environmentIntensity = LOOK.envIntensity;
+    this.scene.add(this.sky.mesh, this.sea.group);
+
+    const power = Math.max(SUN_LIGHT.r, SUN_LIGHT.g, SUN_LIGHT.b);
+    this.sun.color.copy(SUN_LIGHT).multiplyScalar(1 / power);
+    this.sun.intensity = power;
+    this.sun.castShadow = true;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.07;
+    this.scene.add(this.sun, this.sun.target);
+
+    const props = createProps();
+    this.chunks = new ChunkManager(seed, props, this.broken);
+    this.wreckage = new Wreckage(props);
+    this.grass = new GrassField(seed);
+    this.scene.add(this.chunks.root, this.grass.root, this.wreckage.group);
+  }
+
+  setQuality(q: Quality): void {
+    this.sun.castShadow = q.shadows;
+    this.range = q.shadowRange;
+    const s = this.sun.shadow;
+    s.mapSize.set(q.shadowSize, q.shadowSize);
+    s.map?.dispose();
+    s.map = null;
+    s.camera.left = s.camera.bottom = -q.shadowRange;
+    s.camera.right = s.camera.top = q.shadowRange;
+    s.camera.far = 700;
+    s.camera.updateProjectionMatrix();
+    this.grass.setQuality(q.grassRange, q.grassAmount);
+  }
+
+  setSeed(seed: number): void {
+    this.broken.clear();
+    this.wreckage.clear();
+    this.chunks.setSeed(seed);
+    this.grass.setSeed(seed);
+  }
+
+  setOrigin(x: number, z: number): void {
+    setOrigin(x, z);
+    this.chunks.setOrigin(x, z);
+    this.grass.setOrigin(x, z);
+    this.wreckage.setOrigin(x, z);
+  }
+
+  /** lx, lz 는 원점을 뺀 차 위치 */
+  update(carX: number, carZ: number, lx: number, y: number, lz: number, camera: THREE.Camera, dt: number): void {
+    shared.uTime.value = (shared.uTime.value + dt) % 10000;
+    this.chunks.update(carX, carZ);
+    this.grass.update(carX, carZ);
+    this.sky.mesh.position.copy(camera.position);
+    this.sea.group.position.set(lx, 0, lz);
+
+    // 그림자는 보고 있는 앞쪽에 더 많이 쓴다
+    camera.getWorldDirection(this.forward);
+    const t = this.sun.target.position.set(lx, y, lz).addScaledVector(this.forward.setY(0).normalize(), this.range * 0.55);
+    // 그림자 지도 한 칸 단위로만 옮겨서 가장자리가 어른거리지 않게 한다
+    const texel = (this.range * 2) / this.sun.shadow.mapSize.x;
+    for (const axis of [this.right, this.up]) {
+      const d = t.dot(axis);
+      t.addScaledVector(axis, Math.round(d / texel) * texel - d);
+    }
+    this.sun.position.copy(t).addScaledVector(SUN_DIR, 400);
+  }
+}
