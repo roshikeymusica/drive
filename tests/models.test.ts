@@ -51,3 +51,46 @@ it('차 모델: 게임과 약속한 부품, 크기, 삼각형 수', async () => 
   expect(max[0]! + min[0]!).toBeCloseTo(0, 1); // 좌우 대칭
   for (const t of root.listTextures()) expect(t.getMimeType()).toBe('image/ktx2');
 });
+
+it('도로 시설: 필요한 모델이 다 있고, 크기가 맞고, 개당 삼각형 3천 이하다', async () => {
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  const root = (await io.read(new URL('../public/models/roadside.glb', import.meta.url).pathname)).getRoot();
+  const box = (name: string) => {
+    const node = root.listNodes().find((n) => n.getName() === name)!;
+    expect(node, name).toBeTruthy();
+    const m = node.getWorldMatrix();
+    const min = [99, 99, 99];
+    const max = [-99, -99, -99];
+    let triangles = 0;
+    for (const p of node.getMesh()!.listPrimitives()) {
+      triangles += p.getIndices()!.getCount() / 3;
+      const pos = p.getAttribute('POSITION')!;
+      const e: number[] = [];
+      for (let i = 0; i < pos.getCount(); i++) {
+        pos.getElement(i, e);
+        for (let a = 0; a < 3; a++) {
+          const v = m[a]! * e[0]! + m[a + 4]! * e[1]! + m[a + 8]! * e[2]! + m[a + 12]!;
+          min[a] = Math.min(min[a]!, v);
+          max[a] = Math.max(max[a]!, v);
+        }
+      }
+    }
+    return { min, max, triangles };
+  };
+  const top: Record<string, [number, number]> = {
+    rail: [0.75, 0.9], rail_a: [0.7, 0.9], rail_b: [0.75, 0.9], marker: [0.95, 1.1], lamp: [7.5, 9], pole: [9.5, 10.5],
+    sign_left: [2.7, 3.1], sign_right: [2.7, 3.1], sign_rock: [2.7, 3.1], chev_left: [1.7, 2], chev_right: [1.7, 2],
+  };
+  for (const [name, [lo, hi]] of Object.entries(top)) {
+    const b = box(name);
+    expect(b.triangles, name).toBeLessThanOrEqual(3000);
+    expect(b.max[1], name).toBeGreaterThan(lo);
+    expect(b.max[1], name).toBeLessThan(hi);
+    if (name !== 'rail_a') expect(b.min[1], name).toBeLessThanOrEqual(-0.3); // 밑동이 땅속까지 이어진다
+  }
+  for (const name of ['rail_far', 'rail_a_far', 'rail_b_far', 'marker_far', 'lamp_far', 'pole_far']) expect(box(name).triangles).toBeLessThan(200);
+  expect(box('rail').max[2]).toBeCloseTo(4, 1);
+  expect(box('lamp').min[0]).toBeLessThan(-2); // 팔이 길 쪽(-X)으로 뻗는다
+  expect(root.listMaterials().map((m) => m.getName()).sort()).toEqual(['asphalt', 'roadside']);
+  for (const t of root.listTextures()) expect(t.getMimeType()).toBe('image/ktx2');
+});

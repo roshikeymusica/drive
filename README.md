@@ -41,11 +41,16 @@
 ```bash
 pip install bpy pillow scipy scikit-image
 python assets/blender/car.py - final
+python assets/blender/roadside.py - final
 npm run models
 ```
 
 첫 줄은 블렌더(5.3)를 파이썬 모듈로 설치한다. 파이썬 3.13 이 필요하다.
 `python assets/blender/car.py 폴더 draft 0123` 은 여러 각도의 확인용 그림만 뽑는다.
+`npm run models roadside` 처럼 이름을 주면 그것만 압축한다.
+
+도로 포장과 전봇대의 질감은 [Poly Haven](https://polyhaven.com) 의 CC0 텍스처(`asphalt_pit_lane`, `brushed_concrete`)로 만들었다.
+스크립트가 필요할 때 내려받는다.
 
 ### 프레임 기록
 
@@ -55,3 +60,4 @@ npm run models
 | --- | --- | --- | --- | --- |
 | 교체 전 (`f980531`) | 228 / 238 / 258 | 113 / 137 / 151만 | 349 / 414 / 448 ms | 0.2 MB |
 | 차 교체 | 187 / 197 / 217 | 131 / 155 / 169만 | 397 / 462 / 484 ms | 3.6 MB |
+| 도로 시설 | 200 / 215 / 237 | 139 / 161 / 180만 | 428 / 496 / 527 ms | 8.4 MB |

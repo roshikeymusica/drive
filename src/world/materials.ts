@@ -34,17 +34,17 @@ export const translucent = (color: string, amount: string) => /* glsl */ `
     reflectedLight.directDiffuse += directLight.color * (${color}) * (${amount}) * (0.06 + 0.5 * through);
   }`;
 
-interface Parts { key: string; varying?: string; attribute?: string; assign?: string; color: string; bump: string; rough?: string; finish?: string; fog?: string }
+interface Parts { key: string; uniforms?: Record<string, THREE.IUniform>; pars?: string; varying?: string; attribute?: string; assign?: string; color: string; bump: string; rough?: string; finish?: string; fog?: string }
 
 function surface(mat: THREE.MeshStandardMaterial, p: Parts): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (s) => {
-    s.uniforms.uOrigin = originUniform;
+    Object.assign(s.uniforms, { uOrigin: originUniform }, p.uniforms);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vPos;\n${p.attribute ?? ''}${p.varying ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPos = (modelMatrix * vec4(position, 1.0)).xyz;\n${p.assign ?? ''}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${p.varying ?? ''}`)
-      .replace('void main() {', `${NOISE}\nvoid main() {`)
+      .replace('void main() {', `${NOISE}\n${p.pars ?? ''}\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.color}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${p.rough ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${p.bump}`)
@@ -92,16 +92,42 @@ export function groundMaterial(): THREE.Material {
   });
 }
 
+/** 포장 그림. 도착하기 전에는 계산한 무늬만 쓴다 */
+const blank = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+blank.needsUpdate = true;
+const asphalt = { uAsphalt: { value: blank as THREE.Texture }, uAsphaltNormal: { value: blank as THREE.Texture }, uAsphaltOn: { value: 0 } };
+export interface RoadTextures { color: THREE.Texture; normal: THREE.Texture }
+export function setRoadTextures({ color, normal }: RoadTextures): void {
+  for (const t of [color, normal]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    t.needsUpdate = true;
+  }
+  asphalt.uAsphalt.value = color;
+  asphalt.uAsphaltNormal.value = normal;
+  asphalt.uAsphaltOn.value = 1;
+}
+
 export function roadMaterial(): THREE.Material {
   return surface(new THREE.MeshStandardMaterial({ roughness: 0.8 }), {
     key: 'road',
+    uniforms: asphalt,
+    pars: 'uniform sampler2D uAsphalt, uAsphaltNormal; uniform float uAsphaltOn;',
     varying: 'varying vec2 vLane;\n',
     attribute: 'attribute vec2 lane;\n',
     assign: 'vLane = lane;',
     color: /* glsl */ `
-      float grain = detail(vPos.xz, 14.0);
+      float grain = uAsphaltOn > 0.5 ? 0.5 : detail(vPos.xz, 14.0);
       float worn = detail(vPos.xz, 0.2);
       vec3 road = vec3(0.066, 0.062, 0.064) * (0.7 + 0.6 * grain) * (0.8 + 0.4 * worn);
+      // 진짜 아스팔트 그림(2m 마다 반복). 크기와 방향이 다른 것을 겹쳐 반복이 눈에 띄지 않게 한다
+      vec2 tile = vPos.xz * 0.5 + fract(uOrigin * 0.5);
+      vec2 wide = mat2(0.6, 0.8, -0.8, 0.6) * vLane * 0.13;
+      vec3 stone = texture2D(uAsphalt, tile).rgb / 3.0;
+      float patchy = dot(texture2D(uAsphalt, wide).rgb, vec3(1.0)) / 0.56;
+      road = mix(road, stone * (0.55 + 0.45 * patchy) * (0.78 + 0.44 * worn), uAsphaltOn);
+      // 차선 페인트는 돌이 튀어나온 곳부터 닳는다
+      grain = mix(grain, clamp(dot(stone, vec3(5.4)) * 0.55, 0.0, 1.0), uAsphaltOn);
       // 바퀴가 지나다닌 자리는 살짝 반들거린다
       float track = exp(-pow((abs(abs(vLane.x) - 2.75) - 0.85) * 2.2, 2.0));
       road *= 1.0 - 0.22 * track;
@@ -118,13 +144,50 @@ export function roadMaterial(): THREE.Material {
       road = mix(road, vec3(0.78, 0.50, 0.12), center * thin * chipped);
       road = mix(road, vec3(0.70, 0.67, 0.62), edge * thin * chipped);
       diffuseColor.rgb = road;`,
-    rough: 'roughnessFactor = mix(0.86, 0.6, track) - 0.08 * worn;',
+    rough: 'roughnessFactor = mix(mix(0.86, 0.95 - 0.25 * grain, uAsphaltOn), 0.6, track * 0.8) - 0.08 * worn;',
     bump: /* glsl */ `
       {
         vec2 b = (texture2D(uNoise, vPos.xz * 0.9).rg - 0.5) * 0.22 + (texture2D(uNoise, vPos.xz * 0.06).rg - 0.5) * 0.05;
+        vec2 k = (texture2D(uAsphaltNormal, tile).rg * 2.0 - 1.0) * vec2(1.0, -1.0);
+        b = mix(b, b * 0.3 - k * 0.9, uAsphaltOn);
         normal = normalize(normal + (viewMatrix * vec4(-b.x, 0.0, -b.y, 0.0)).xyz);
       }`,
   });
+}
+
+/** 도로 시설. 그림의 빨강(ORM 의 R)이 낮은 곳은 스스로 빛난다: 가로등, 반사판 */
+export function roadsideMaterial(mat: THREE.MeshStandardMaterial): THREE.Material {
+  mat.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float glow = 1.0 - texture2D(roughnessMap, vRoughnessMapUv).r; totalEmissiveRadiance += diffuseColor.rgb * (glow * glow * 22.0 + glow * 0.5); }`);
+  };
+  mat.customProgramCacheKey = () => 'roadside';
+  return inAir(mat);
+}
+
+/** 전깃줄. 멀어서 한 픽셀보다 가늘어지면 굵기는 지키고 대신 옅게 해서 점점이 끊기지 않게 한다 */
+export function wireMaterial(): THREE.Material {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.7, transparent: true, depthWrite: false });
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float thick; varying float vThin;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          #ifdef USE_INSTANCING
+            vec4 eye = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          #else
+            vec4 eye = modelViewMatrix * vec4(position, 1.0);
+          #endif
+          float least = length(eye.xyz) / (projectionMatrix[1][1] * 1000.0);
+          vThin = min(1.0, thick / least);
+          transformed += normal * max(0.0, least - thick);
+        }`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vThin;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vThin;');
+  };
+  mat.customProgramCacheKey = () => 'wire';
+  return inAir(mat);
 }
 
 /** 잎: 바람에 흔들리고 햇빛이 비친다 */

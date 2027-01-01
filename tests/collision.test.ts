@@ -3,16 +3,16 @@ import { defaultTuning } from '../src/config/tuning';
 import { seedFromText } from '../src/core/random';
 import { collide } from '../src/vehicle/collision';
 import { createCar, sinkCar } from '../src/vehicle/physics';
-import { CHUNK, PLANT_CELL_SIZE, generateChunk, type Plant } from '../src/world/gen/chunk';
+import { CHUNK, generateChunk, type PropKind } from '../src/world/gen/chunk';
 import { Terrain } from '../src/world/gen/terrain';
 import { Broken, Obstacles, type Obstacle } from '../src/world/obstacles';
 import { Gearbox } from '../src/audio/gearbox';
 import { parseSettings } from '../src/ui/settings';
 
 const t = defaultTuning();
-const thing = (kind: Plant['kind'], x: number, z: number, radius = 0.3): Obstacle => ({
-  gx: 0, gz: 0, radius, top: 5, breakable: kind !== 'rock',
-  plant: { kind, x, y: 0, z, rot: 0, sx: 1, sy: 1, sz: 1, tint: 1 },
+const thing = (kind: PropKind, x: number, z: number, radius = 0.3): Obstacle => ({
+  cx: 0, cz: 0, code: 0, weight: 1, radius, top: 5, breakable: kind !== 'rock',
+  item: { kind, x, y: 0, z, rot: 0, sx: 1, sy: 1, sz: 1, tint: 1 },
 });
 const moving = (v: number, x = 0) => Object.assign(createCar(x), { vz: v, forwardSpeed: v });
 
@@ -49,7 +49,6 @@ it('화면에 그려지는 나무와 부딪히는 나무가 같고, 부순 나�
   const terrain = new Terrain(seedFromText('노을'));
   const broken = new Broken();
   const obstacles = new Obstacles(terrain, broken);
-  const n = CHUNK / PLANT_CELL_SIZE;
   const cz = 5;
   const cx = Math.floor(terrain.road.xAt(cz * CHUNK) / CHUNK) + 1;
   const pines = generateChunk(terrain, cx, cz, 0).props.pine!;
@@ -57,12 +56,10 @@ it('화면에 그려지는 나무와 부딪히는 나무가 같고, 부순 나�
   pines.cells.forEach((cell, i) => {
     const x = cx * CHUNK + pines.matrices[i * 16 + 12]!;
     const z = cz * CHUNK + pines.matrices[i * 16 + 14]!;
-    const gx = cx * n + (cell % n);
-    const gz = cz * n + Math.floor(cell / n);
-    const match = () => obstacles.near(x, z).find((o) => o.gx === gx && o.gz === gz);
-    expect(match()!.plant.x).toBeCloseTo(x, 3);
-    expect(match()!.plant.z).toBeCloseTo(z, 3);
-    broken.add(gx, gz);
+    const match = () => obstacles.near(x, z).find((o) => o.cx === cx && o.cz === cz && o.code === cell);
+    expect(match()!.item.x).toBeCloseTo(x, 3);
+    expect(match()!.item.z).toBeCloseTo(z, 3);
+    broken.add(cx, cz, cell);
     expect(match()).toBeUndefined();
   });
   expect([...broken.inChunk(cx, cz)].length).toBe(pines.cells.length);

@@ -284,6 +284,8 @@ export class Road {
 
   /** 이 조각의 바다 쪽에 가드레일이 있는지 */
   hasRail(seg: RoadSegment, piece: number): boolean {
+    if (piece < 0) return this.hasRail(this.segment(seg.index - 1), this.segment(seg.index - 1).count - 2);
+    if (piece > seg.count - 2) return this.hasRail(this.segment(seg.index + 1), 0);
     let flags = this.rails.get(seg.index);
     if (!flags) {
       flags = new Uint8Array(Math.ceil(seg.count / RAIL_GROUP));

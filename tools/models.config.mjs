@@ -10,4 +10,11 @@ export const MODELS = {
       trim: { orm: 'car_palette.png' },
     },
   },
+  roadside: {
+    ktx2: { isUASTC: true, enableRDO: true, rdoQualityLevel: 1.5, needSupercompression: true },
+    textures: {
+      roadside: { color: 'roadside_color.png', orm: 'roadside_orm.png' },
+      asphalt: { color: 'asphalt_color.png', normal: 'asphalt_normal.png' },
+    },
+  },
 };

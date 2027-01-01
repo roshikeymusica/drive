@@ -1,6 +1,7 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
-import { RAIL_D, ROAD_HALF, SEGMENT, bankOf } from './road';
+import { RAIL_D, SEGMENT, bankOf } from './road';
+import { FIXTURES, beside, fixturesAt, polePair, type FixtureKind } from './roadside';
 import { SEA_LIMIT, type Terrain } from './terrain';
 
 /**
@@ -16,12 +17,12 @@ const SKIRT = [1.5, 4, 9, 18] as const;
 const ROAD_LOD = 1;
 const PLANT_CELL = 8;
 
-export const PROPS = ['pine', 'cypress', 'bush', 'rock', 'rail', 'marker'] as const;
+export const PROPS = ['pine', 'cypress', 'bush', 'rock', 'rail', 'rail_a', 'rail_b', 'wire', ...FIXTURES] as const;
 export type PropKind = (typeof PROPS)[number];
 export interface Instances {
   matrices: Float32Array; // 개당 16
   tints: Float32Array; // 개당 3
-  /** 나무처럼 부서질 수 있는 것은 어느 칸의 것인지. 나머지는 빈 배열 */
+  /** 부서질 수 있는 것의 청크 안 번호(나무는 칸 번호, 길가 시설은 roadside 의 code). 나머지는 빈 배열 */
   cells: Uint16Array;
 }
 export interface RoadStrip {
@@ -244,14 +245,30 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
         idx.push(q, q + W, q + 1, q + 1, q + W, q + W + 1);
       }
       if (lod < 2) {
-        const edge = (p: number, d: number) => {
-          const h = r.heading[p]!;
-          return [r.x[p]! + Math.cos(h) * d - x0, r.y[p]! - bankOf(r.curvature[p]!) * d, r.z[p]! - Math.sin(h) * d - z0] as const;
+        const edge = (p: number) => {
+          const e = beside(r, p, RAIL_D);
+          return [e.x - x0, e.y, e.z - z0] as const;
         };
-        if (t.road.hasRail(r, i)) list('rail').addSpan(...edge(i, RAIL_D), ...edge(i + 1, RAIL_D));
-        if (i % 9 === 0) {
-          const [mx, my, mz] = edge(i, ROAD_HALF + 1.8);
-          list('marker').add(mx, my - 0.1, mz, r.heading[i]!, 1, 1, 1, 1);
+        if (t.road.hasRail(r, i)) {
+          list('rail').addSpan(...edge(i), ...edge(i + 1));
+          // 가드레일이 끊기는 곳은 둥글게 말린 끝으로 마감한다
+          if (!t.road.hasRail(r, i - 1)) list('rail_a').add(...edge(i), r.heading[i]!, 1, 1, 1, 1);
+          if (!t.road.hasRail(r, i + 1)) list('rail_b').add(...edge(i + 1), r.heading[i + 1]!, 1, 1, 1, 1);
+        }
+        for (const f of fixturesAt(t, r, i)) {
+          if (lod > 0 && SMALL.has(f.kind)) continue;
+          const l = list(f.kind);
+          l.add(f.x - x0, f.y, f.z - z0, f.rot, 1, 1, 1, 1);
+          l.cells.push(f.code);
+        }
+        const pair = polePair(t, r, i);
+        if (pair?.to) {
+          const { from: a, to: b } = pair;
+          // 애자가 기둥 중심보다 살짝 뒤에 있다
+          const len = Math.hypot(b.x - a.x, b.z - a.z) / 0.135;
+          const ux = (b.x - a.x) / len;
+          const uz = (b.z - a.z) / len;
+          list('wire').addSpan(a.x - ux - x0, a.y, a.z - uz - z0, b.x - ux - x0, b.y, b.z - uz - z0);
         }
       }
     }
@@ -263,11 +280,15 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
   };
 }
 
+/** 멀리서는 안 보여서 그리지 않는 것 */
+const SMALL = new Set<FixtureKind>(['sign_left', 'sign_right', 'sign_rock', 'chev_left', 'chev_right']);
+
 /** 나무나 바위가 하나 들어갈 수 있는 칸의 크기 */
 export const PLANT_CELL_SIZE = PLANT_CELL;
 
-export interface Plant {
-  kind: 'pine' | 'cypress' | 'bush' | 'rock';
+/** 땅에 놓인 것 하나 */
+export interface Placed {
+  kind: PropKind;
   x: number;
   y: number;
   z: number;
@@ -276,6 +297,9 @@ export interface Plant {
   sy: number;
   sz: number;
   tint: number;
+}
+export interface Plant extends Placed {
+  kind: 'pine' | 'cypress' | 'bush' | 'rock';
 }
 
 /** 칸 하나에 난 것. 화면과 충돌 계산이 같이 써서 보이는 것과 부딪히는 것이 늘 같다 */

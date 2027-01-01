@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, smoothstep } from '../core/math';
-import type { Plant, PropKind } from './gen/chunk';
+import type { Placed, PropKind } from './gen/chunk';
 import { inAir } from './atmosphere';
 import type { PropModel } from './props';
 
-const FALLING = 14; // 동시에 쓰러지는 나무
+const FALLING = 14; // 동시에 쓰러지는 것
+const KINDS = ['pine', 'cypress', 'marker', 'sign_left', 'sign_right', 'sign_rock', 'chev_left', 'chev_right'] as const;
+type FallKind = (typeof KINDS)[number];
+const isTree = (kind: PropKind) => kind === 'pine' || kind === 'cypress';
 const STUMPS = 400; // 그루터기가 이보다 많아지면 오래된 것부터 사라진다
 const REST = 4; // 쓰러진 뒤 이만큼 있다가
 const SINK = 1.6; // 이 시간 동안 땅으로 꺼진다
 
 interface Fall {
-  plant: Plant;
+  plant: Placed;
   dirX: number;
   dirZ: number;
   x: number;
@@ -27,11 +30,11 @@ interface Fall {
   age: number;
 }
 
-/** 차가 부순 나무: 쓰러지는 몸통과 남은 그루터기 */
+/** 차가 부순 것: 쓰러지는 나무와 표지판, 나무가 남긴 그루터기 */
 export class Wreckage {
   readonly group = new THREE.Group();
   private readonly falls: Fall[] = [];
-  private readonly meshes: Record<'pine' | 'cypress', THREE.InstancedMesh>;
+  private readonly meshes: Record<FallKind, THREE.InstancedMesh>;
   private readonly stumps: THREE.InstancedMesh;
   private readonly stumpAt: { x: number; y: number; z: number; s: number; rot: number }[] = [];
   private nextStump = 0;
@@ -45,13 +48,13 @@ export class Wreckage {
   private readonly s = new THREE.Vector3();
   private readonly tint = new THREE.Color();
 
-  constructor(props: Record<PropKind, PropModel>) {
-    const make = (kind: 'pine' | 'cypress') => {
+  constructor(private readonly props: Record<PropKind, PropModel>) {
+    const make = (kind: FallKind) => {
       const mesh = new THREE.InstancedMesh(props[kind].near, props[kind].material, FALLING);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(FALLING * 3).fill(1), 3);
       return mesh;
     };
-    this.meshes = { pine: make('pine'), cypress: make('cypress') };
+    this.meshes = Object.fromEntries(KINDS.map((kind) => [kind, make(kind)])) as Record<FallKind, THREE.InstancedMesh>;
 
     const paint = (g: THREE.BufferGeometry, r: number, gr: number, b: number) => {
       const n = g.getAttribute('position').count;
@@ -65,17 +68,27 @@ export class Wreckage {
       paint(new THREE.ConeGeometry(0.07, 0.25, 5).translate(-0.1, 0.58, -0.09), 0.45, 0.26, 0.13),
     ]);
     this.stumps = new THREE.InstancedMesh(wood, inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })), STUMPS);
-    for (const mesh of [this.meshes.pine, this.meshes.cypress, this.stumps]) {
+    for (const mesh of [...Object.values(this.meshes), this.stumps]) {
       mesh.count = 0;
+      mesh.visible = false;
       mesh.frustumCulled = false;
       mesh.castShadow = mesh.receiveShadow = true;
       this.group.add(mesh);
     }
   }
 
+  /** 모형이 바뀐 뒤 부른다 */
+  refreshProps(): void {
+    for (const kind of KINDS) {
+      this.meshes[kind].geometry = this.props[kind].near;
+      this.meshes[kind].material = this.props[kind].material;
+    }
+  }
+
   clear(): void {
     this.falls.length = this.stumpAt.length = this.nextStump = 0;
     this.stumps.count = 0;
+    this.stumps.visible = false;
   }
 
   setOrigin(x: number, z: number): void {
@@ -85,19 +98,22 @@ export class Wreckage {
   }
 
   /** v 는 차의 속도. floor 는 땅 높이 */
-  add(plant: Plant, vx: number, vz: number, floor: (x: number, z: number) => number): void {
+  add(plant: Placed, vx: number, vz: number, floor: (x: number, z: number) => number): void {
     const speed = Math.hypot(vx, vz) || 1;
     const dirX = vx / speed;
     const dirZ = vz / speed;
     const base = floor(plant.x, plant.z);
-    const reach = 5 * plant.sy;
+    const tree = isTree(plant.kind);
+    const reach = tree ? 5 * plant.sy : 1.5;
     const slope = Math.atan2(floor(plant.x + dirX * reach, plant.z + dirZ * reach) - base, reach);
     if (this.falls.length >= FALLING) this.falls.shift();
     this.falls.push({
-      plant, dirX, dirZ, x: plant.x, y: plant.y + 0.45, z: plant.z,
-      vx: vx * 0.35, vz: vz * 0.35, vy: 1.5 + speed * 0.05,
+      plant, dirX, dirZ, x: plant.x, y: plant.y + (tree ? 0.45 : 0.1), z: plant.z,
+      // 가벼운 표지판은 차에 채여 더 멀리 날아간다
+      vx: vx * (tree ? 0.35 : 0.7), vz: vz * (tree ? 0.35 : 0.7), vy: (tree ? 1.5 : 2) + speed * 0.05,
       angle: 0.05, spin: clamp(speed / 22, 0.6, 2.4), flat: Math.PI / 2 - 0.1 - slope, age: 0,
     });
+    if (!tree) return;
     this.stumpAt[this.nextStump++ % STUMPS] = { x: plant.x, y: plant.y, z: plant.z, s: plant.sx, rot: plant.rot };
     this.drawStumps();
   }
@@ -108,11 +124,12 @@ export class Wreckage {
       this.stumps.setMatrixAt(i, this.m);
     });
     this.stumps.count = this.stumpAt.length;
+    this.stumps.visible = this.stumps.count > 0;
     this.stumps.instanceMatrix.needsUpdate = true;
   }
 
   update(dt: number, floor: (x: number, z: number) => number): void {
-    const count = { pine: 0, cypress: 0 };
+    const count = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<FallKind, number>;
     for (let i = this.falls.length - 1; i >= 0; i--) if (this.falls[i]!.age > REST + SINK) this.falls.splice(i, 1);
     for (const f of this.falls) {
       f.age += dt;
@@ -136,7 +153,7 @@ export class Wreckage {
         f.spin *= -0.22;
       }
       const sink = smoothstep(REST, REST + SINK, f.age);
-      const kind = f.plant.kind as 'pine' | 'cypress';
+      const kind = f.plant.kind as FallKind;
       const mesh = this.meshes[kind];
       const n = count[kind]++;
       this.axis.set(f.dirZ, 0, -f.dirX);
@@ -145,9 +162,10 @@ export class Wreckage {
       mesh.setMatrixAt(n, this.m.compose(this.p.set(f.x - this.ox, f.y - sink * 4, f.z - this.oz), this.q, this.s));
       mesh.setColorAt(n, this.tint.setScalar(f.plant.tint));
     }
-    for (const kind of ['pine', 'cypress'] as const) {
+    for (const kind of KINDS) {
       const mesh = this.meshes[kind];
       mesh.count = count[kind];
+      mesh.visible = mesh.count > 0;
       if (!count[kind]) continue;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;

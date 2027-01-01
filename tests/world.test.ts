@@ -4,6 +4,8 @@ import { CHUNK, LOD_CELLS, generateChunk } from '../src/world/gen/chunk';
 import { ROAD_HALF, Road, bankOf } from '../src/world/gen/road';
 import { GRASS_STRIDE, generateGrass } from '../src/world/gen/grass';
 import { Terrain } from '../src/world/gen/terrain';
+import { FIXTURES, fixturesAt, polePair, type Fixture } from '../src/world/gen/roadside';
+import { Broken, Obstacles } from '../src/world/obstacles';
 import { WorldGround } from '../src/world/worldGround';
 import { createCar, stepCar } from '../src/vehicle/physics';
 import { defaultTuning } from '../src/config/tuning';
@@ -189,4 +191,54 @@ it('가드레일을 전속력으로 들이받아도 뚫고 나가지 않는다',
     }
   }
   expect(tried).toBeGreaterThan(5);
+});
+
+it('길가 시설은 길을 막지 않고, 땅에 붙어 있고, 서로 겹치지 않고, 보이는 자리에서 부딪힌다', () => {
+  const seen = new Map<string, number>();
+  for (const seed of SEEDS.slice(0, 3)) {
+    const t = new Terrain(seed);
+    const g = new WorldGround(seed);
+    const broken = new Broken();
+    const obstacles = new Obstacles(t, broken);
+    for (const k of [-3, 0, 1, 2, 800]) {
+      const r = t.road.segment(k);
+      const near: Fixture[] = [];
+      for (let i = 0; i < r.count - 1; i++) {
+        for (const f of fixturesAt(t, r, i)) {
+          seen.set(f.kind, (seen.get(f.kind) ?? 0) + 1);
+          expect(Math.abs(t.road.nearest(f.x, f.z, 20)!.d)).toBeGreaterThan(7.1);
+          const land = g.landHeight(f.x, f.z);
+          expect(f.y - land).toBeLessThan(0.3); // 밑동은 0.3m 넘게 묻혀 있다
+          expect(f.y - land).toBeGreaterThan(-0.3);
+          for (const o of near) expect(Math.hypot(o.x - f.x, o.z - f.z)).toBeGreaterThan(0.75);
+          near.push(f);
+          if (near.length > 12) near.shift();
+          const match = () => obstacles.near(f.x, f.z).find((o) => o.code === f.code);
+          expect(match()!.item).toMatchObject({ kind: f.kind, x: f.x, z: f.z });
+          expect(f.code).toBeLessThan(65536);
+        }
+      }
+    }
+  }
+  expect([...seen.keys()].sort()).toEqual([...FIXTURES].sort());
+});
+
+it('전깃줄은 늘 전봇대에서 전봇대로 이어진다', () => {
+  const t = new Terrain(SEEDS[0]!);
+  let wires = 0;
+  for (let k = 0; k < 6; k++) {
+    const r = t.road.segment(k);
+    for (let i = 0; i < r.count - 1; i++) {
+      const pair = polePair(t, r, i);
+      if (!pair?.to) continue;
+      wires++;
+      const { to } = pair;
+      const stands = fixturesAt(t, to.segment, to.piece).find((f) => f.kind === 'pole')!;
+      expect([stands.x, stands.y, stands.z]).toEqual([to.x, to.y, to.z]);
+      const gap = Math.hypot(to.x - pair.from.x, to.z - pair.from.z);
+      expect(gap).toBeGreaterThan(15);
+      expect(gap).toBeLessThan(65);
+    }
+  }
+  expect(wires).toBeGreaterThan(50);
 });

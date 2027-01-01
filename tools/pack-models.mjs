@@ -6,9 +6,9 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
 import { dedup, prune, quantize, reorder, textureCompress, weld } from '@gltf-transform/functions';
-import { ktx2 } from 'ktx2-encoder/gltf-transform';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
+import { ktx2Parallel } from './encode-ktx2.mjs';
 import { MODELS } from './models.config.mjs';
 
 const BUILD = new URL('../assets/build/', import.meta.url);
@@ -87,6 +87,7 @@ async function pack(name, spec) {
     const mat = root.listMaterials().find((m) => m.getName() === material);
     if (!mat) throw new Error(`${name}: 재질 ${material} 이 없음`);
     const load = async (file) => doc.createTexture(file).setImage(new Uint8Array(await readFile(new URL(file, BUILD)))).setMimeType('image/png').setURI(file);
+    mat.setEmissiveFactor([0, 0, 0]); // 블렌더에서 확인용으로 켠 빛은 게임 셰이더가 대신한다
     if (use.color) mat.setBaseColorTexture(await load(use.color)).setBaseColorFactor([1, 1, 1, 1]);
     if (use.normal) mat.setNormalTexture(await load(use.normal));
     if (use.orm) {
@@ -99,13 +100,9 @@ async function pack(name, spec) {
       }
     }
   }
-  const imageDecoder = async (buffer) => {
-    const { data, info } = await sharp(buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    return { data: new Uint8Array(data), width: info.width, height: info.height };
-  };
   await doc.transform(
     dedup(), prune({ keepAttributes: false, keepLeaves: true }),
-    PREVIEW ? textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 92 }) : ktx2({ isUASTC: false, qualityLevel: 200, compressionLevel: 2, generateMipmap: true, imageDecoder, ...spec.ktx2 }),
+    PREVIEW ? textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 92 }) : ktx2Parallel(spec.ktx2),
     reorder({ encoder: MeshoptEncoder, target: 'size' }),
     // 모든 부품이 같은 눈금을 써야 맞닿은 곳에 틈이 안 생긴다
     quantize({ quantizationVolume: 'scene', quantizePosition: 16, quantizeNormal: 10, quantizeTexcoord: 13, quantizeColor: 8 }),

@@ -13,15 +13,15 @@ export interface Hit {
   speed: number;
 }
 
-/** 차(돌아간 네모)와 나무, 바위(동그라미)의 충돌. 부딪힌 것들을 돌려준다. */
+/** 차(돌아간 네모)와 나무, 바위, 길가 기둥(동그라미)의 충돌. 부딪힌 것들을 돌려준다. */
 export function collide(c: CarState, obstacles: Obstacle[], t: Tuning): Hit[] {
   const hits: Hit[] = [];
   for (const o of obstacles) {
-    if (c.y > o.top || c.y < o.plant.y - 3) continue;
+    if (c.y > o.top || c.y < o.item.y - 3) continue;
     const fx = Math.sin(c.heading);
     const fz = Math.cos(c.heading);
-    const dx = o.plant.x - c.x;
-    const dz = o.plant.z - c.z;
+    const dx = o.item.x - c.x;
+    const dz = o.item.z - c.z;
     // 차를 기준으로 한 위치: 앞(a), 왼쪽(b)
     const a = dx * fx + dz * fz;
     const b = dx * fz - dz * fx;
@@ -49,9 +49,9 @@ export function collide(c: CarState, obstacles: Obstacle[], t: Tuning): Hit[] {
     const into = -(c.vx * nx + c.vz * nz);
     const speed = Math.hypot(c.vx, c.vz);
 
-    if (o.breakable && into > t.treeBreakSpeed) {
+    if (o.breakable && into > t.treeBreakSpeed * Math.min(1, o.weight * 2)) {
       // 굵은 나무일수록 더 잃지만, 달리던 흐름이 끊길 만큼은 아니다
-      const keep = Math.max(0.55, 1 - (t.treeLoss * o.plant.sx) / speed);
+      const keep = Math.max(0.55, 1 - (t.treeLoss * o.weight) / speed);
       c.vx *= keep;
       c.vz *= keep;
       c.yawRate += clamp(pb / HALF_WIDTH, -1, 1) * 0.35;
