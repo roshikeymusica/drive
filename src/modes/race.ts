@@ -2,7 +2,7 @@ import { RACE } from '../config/race';
 import type { CarInput, CarState } from '../vehicle/physics';
 import { DriftBoost } from './boost';
 import type { Course, Pose } from '../world/gen/course';
-import { LANE } from '../world/gen/width';
+import { LANE, LANE_WIDTH } from '../world/gen/width';
 
 export type Phase = 'ready' | 'countdown' | 'racing' | 'done';
 
@@ -58,11 +58,11 @@ export class Racer implements Progress {
   }
 
   /** 도로 위로 복귀할 자리. 시동이 꺼져 있는 동안에는 다시 할 수 없다(null) */
-  respawn(): Pose | null {
+  respawn(d = -LANE): Pose | null {
     if (this.stall > 0) return null;
     this.stall = RACE.stall;
     // 복귀로 앞서 나갈 수 없게 조금 뒤에 놓는다
-    return this.course.spot(this.dist - 1, -LANE);
+    return this.course.spot(this.dist - 1, d);
   }
 }
 
@@ -79,12 +79,36 @@ export class Race {
 
   constructor(readonly course: Course) {
     this.me = new Racer(course);
-    this.racers = [this.me]; // AI 는 5단계에서 더한다
+    this.racers = [this.me];
   }
 
   /** 내 출발 자리: 맨 뒷줄 가운데 */
   get slot(): Pose {
-    return this.course.grid(RACE.columns * (RACE.rows - 1) + 1);
+    return this.course.grid(this.slotIndex);
+  }
+  get slotIndex(): number {
+    return RACE.columns * (RACE.rows - 1) + 1;
+  }
+
+  /** 상대 차 한 대를 더한다 */
+  join(): Racer {
+    const r = new Racer(this.course);
+    this.racers.push(r);
+    return r;
+  }
+
+  /** 다른 차와 가장 덜 겹치는 차로로 복귀한다. 비어 있으면 늘 같은 차로다 */
+  respawn(who: Racer, others: readonly { x: number; z: number }[] = []): Pose | null {
+    let lane = -LANE;
+    let most = -1;
+    for (const d of [-LANE, -LANE - LANE_WIDTH, -LANE + LANE_WIDTH, LANE]) {
+      const p = this.course.spot(who.dist - 1, d);
+      const room = Math.min(6, ...others.map((o) => Math.hypot(o.x - p.x, o.z - p.z)));
+      if (room <= most) continue;
+      most = room;
+      lane = d;
+    }
+    return who.respawn(lane);
   }
 
   begin(car: { x: number; z: number }): void {
@@ -104,7 +128,11 @@ export class Race {
       this.phase = 'racing';
       return;
     }
-    if (this.phase !== 'racing') return;
+    // 끝난 뒤에도 남은 차들은 계속 달린다
+    if (this.phase !== 'racing') {
+      if (this.phase === 'done') this.time += dt;
+      return;
+    }
     this.time += dt;
     this.me.step(dt, this.time, car, keys);
     if (this.me.finish !== null) this.phase = 'done';

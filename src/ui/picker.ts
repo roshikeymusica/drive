@@ -44,8 +44,8 @@ export class Picker {
     return !this.root.hidden;
   }
 
-  /** 버튼을 새로 채우고 첫 번째를 고른다 */
-  show(choices: readonly Choice[]): void {
+  /** 버튼을 새로 채우고 at 번째를 고른다 */
+  show(choices: readonly Choice[], at = 0): void {
     this.at = 0;
     this.buttons = choices.map((c, i) => {
       const b = document.createElement('button');
@@ -74,7 +74,7 @@ export class Picker {
     });
     this.root.querySelector('.picks')!.replaceChildren(...this.buttons);
     this.root.hidden = false;
-    this.focus(0);
+    this.focus(at);
   }
 
   hide(): void {

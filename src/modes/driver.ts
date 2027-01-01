@@ -1,0 +1,216 @@
+import { AI, LEVELS, type Level } from '../config/ai';
+import { RACE } from '../config/race';
+import type { Tuning } from '../config/tuning';
+import { DEG, clamp, lerp, wrapAngle } from '../core/math';
+import { hash } from '../core/random';
+import type { CarInput, CarState } from '../vehicle/physics';
+import type { Racer } from './race';
+import type { Track } from './track';
+
+/** 다른 차를 볼 때 필요한 것: 길을 따라 간 거리, 왼쪽으로 떨어진 거리, 길 방향 속도 */
+export interface Seen { s: number; d: number; v: number }
+
+const BRAKE = 18; // 이만큼 줄일 수 있다고 보고 미리 밟는다 (m/s²)
+const SIDE = 2.5; // 옆으로 이만큼 떨어지면 안 닿는다
+const LONG = 4.6; // 차 길이에 조금 더한 것
+
+/** 차마다 다른 성격. 시드로 정해진다 */
+export interface Character {
+  skill: number;
+  /** 좋아하는 차로 */
+  lane: number;
+  /** 좁은 틈에도 끼어드는 정도 0..1 */
+  bold: number;
+  slip: number;
+}
+
+/**
+ * AI 운전사. 플레이어처럼 누를 키(CarInput)만 정하고, 차를 직접 움직이지 않는다.
+ * 플레이어도 다른 AI 와 똑같은 차 한 대로만 본다.
+ */
+export class Driver {
+  readonly is: Character;
+  /** 따라가려는 선. 길 중심에서 왼쪽으로 */
+  private line: number;
+  private goal: number;
+  private hold = 0;
+  private corner = 0;
+  private entering = 0;
+  /** 부스트를 쓸 수 있는데 아직 안 쓰고 있는 시간. 음수면 이번 기회는 놓친다 */
+  private wait = 0;
+  private decided = -1;
+  private delay = 0;
+  private miss = false;
+  private keys: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
+
+  constructor(
+    private readonly seed: number, private readonly id: number, private readonly level: Level,
+    private readonly track: Track, private readonly t: Tuning, d: number,
+  ) {
+    const { skill, slip } = LEVELS[level];
+    const r = (salt: number) => hash(seed, id, salt, 901);
+    this.is = {
+      skill: lerp(skill[0], skill[1], r(1)),
+      lane: AI.lanes[Math.floor(r(2) * 5)]!, // 맨 왼쪽 차로는 추월할 때만
+      bold: r(3),
+      slip: lerp(slip[0], slip[1], r(4)),
+    };
+    this.line = this.goal = d;
+  }
+
+  /** 복귀한 뒤에는 그 자리의 차로부터 다시 시작한다 */
+  reset(d: number): void {
+    this.line = this.goal = d;
+    this.hold = 1;
+    this.entering = 0;
+  }
+
+  /** dt 는 지난번에 생각한 뒤 지난 시간 */
+  think(dt: number, car: CarState, me: Seen, others: readonly Seen[], racer: Racer): CarInput {
+    const { track, t } = this;
+    const v = Math.hypot(car.vx, car.vz);
+    this.corner = track.cornerAfter(me.s, this.corner);
+    const next = track.corners[this.corner];
+    const inCorner = next !== undefined && me.s >= next.from - v * 0.25;
+
+    this.chooseLane(dt, me, others, v);
+    // 길 중심의 곡률을 지금 달리는 선의 곡률로 바꾼다
+    const bend = (s: number) => {
+      const k = track.curvature(s);
+      return k / (1 - k * this.line);
+    };
+
+    // ---- 드리프트: 급커브에 들어갈 때 시작하고, 옆에 차가 있으면 하지 않는다
+    const beside = others.some((o) => Math.abs(o.s - me.s) < 7 && Math.abs(o.d - me.d) < 3.6);
+    // 길에 서 있거나 아주 느린 차가 앞에 있으면 미끄러지지 않고 조심해서 지나간다
+    const hazard = others.some((o) => o.s > me.s - 2 && o.s - me.s < 150 && o.v < v * 0.5 && v - o.v > 12);
+    const sliding = car.driftAmount > 0.5 || this.entering > 0;
+    const turnNow = bend(me.s + v * 0.2);
+    if (!car.drifting && this.entering <= 0 && inCorner && me.s < next.to - 25 && !beside && !hazard && car.paved && car.scrape === 0
+      && v > RACE.boost.minSpeed && Math.abs(turnNow) * v * v > 7) this.entering = 0.5;
+    if (this.entering > 0) this.entering = car.drifting && Math.abs(car.slip) > 9 * DEG ? 0 : this.entering - dt;
+
+    // ---- 핸들: 앞쪽 선 위의 목표점을 향한다
+    const look = sliding ? 7 + v * 0.38 : 8 + v * 0.45;
+    const aim = track.course.spot(me.s + look, this.line);
+    const way = Math.atan2(aim.x - car.x, aim.z - car.z);
+    const far = Math.hypot(aim.x - car.x, aim.z - car.z);
+    let steer: number;
+    if (sliding) {
+      // 미끄러지는 중에는 차 머리가 아니라 실제로 가는 방향을 돌린다
+      const angle = wrapAngle(way - Math.atan2(car.vx, car.vz));
+      const pull = (2 * Math.sin(clamp(angle, -1.2, 1.2)) * v * v) / far;
+      const slip = Math.asin(clamp((pull / t.driftTurn) * Math.sin(t.driftAngle * DEG), -0.68, 0.68));
+      const powered = this.entering > 0 ? 1 : lerp(t.driftCoastAngle, 1, this.keys.throttle);
+      steer = clamp(slip / (t.driftAngle * DEG * powered), -1, 1);
+      // 커브가 끝나면 핸들을 풀어야 드리프트가 끝난다
+      if (this.entering <= 0 && (!inCorner || me.s > next.to - 15)) steer = clamp(steer, -0.13, 0.13);
+      if (this.entering > 0) steer = Math.sign(next?.side ?? turnNow) * Math.max(Math.abs(steer), 0.45);
+    } else {
+      const angle = wrapAngle(way - car.heading);
+      const want = (2 * Math.sin(clamp(angle, -1.5, 1.5)) * v) / far;
+      const most = Math.min((v / 2.6) * Math.tan(t.steerLowAngle * DEG), t.corneringGrip / Math.max(v, 3), t.maxYawRate);
+      steer = clamp(want / Math.max(most, 0.05), -1, 1);
+    }
+
+    // ---- 속도: 앞쪽 커브마다, 거기서 낼 수 있는 속도로 지금부터 줄일 수 있는지 본다
+    let limit = Infinity;
+    const grip = t.corneringGrip * this.is.skill;
+    // 가끔 커브를 잘못 보고 조금 빠르게 들어간다
+    const wrong = hash(this.seed, this.id, this.corner, 902) < this.is.slip ? 1.35 : 1;
+    for (let a = 0; a < 230; a += 10) {
+      const k = Math.abs(bend(me.s + a));
+      if (k < 1e-4) continue;
+      limit = Math.min(limit, Math.sqrt((grip * wrong) / k + 2 * BRAKE * Math.max(0, a - v * 0.1)));
+    }
+    // 앞이 막혀 있으면 앞차에 맞춘다. 미끄러지는 차는 옆으로 더 넓게 쓸고 지나간다
+    const wide = SIDE + car.driftAmount * 1.3;
+    for (const o of others) {
+      const gap = o.s - me.s - LONG;
+      if (gap < -1 || gap > 140 || (Math.abs(o.d - me.d) > wide && Math.abs(o.d - this.line) > wide * 0.8)) {
+        // 비켜 가는 길이라도 서 있는 차 옆은 속도를 줄여 지난다
+        if (gap > -LONG * 2 && gap < 140 && o.v < 10 && Math.abs(o.d - me.d) < 5.5) limit = Math.min(limit, Math.sqrt(38 ** 2 + 2 * BRAKE * 0.8 * Math.max(0, gap - 10)));
+        continue;
+      }
+      // 서 있는 차 뒤에는 옆으로 빠져나갈 자리를 남기고 멈춘다
+      const keep = 1.5 + clamp(10 - o.v, 0, 10) * 0.6;
+      const room = Math.max(0, gap - keep - v * 0.04 * (1 - this.is.bold * 0.6));
+      const leaving = Math.abs(this.goal - me.d) > 1 && Math.abs(o.d - this.goal) > SIDE && gap > 0.8;
+      limit = Math.min(limit, Math.max(leaving ? 6 : 0, Math.sqrt(Math.max(o.v, 0) ** 2 + 2 * BRAKE * 0.8 * room)));
+    }
+    if (racer.finish !== null) limit = Math.min(limit, 40, Math.sqrt(2 * 6 * Math.max(0, track.course.length + 1800 - me.s)));
+
+    this.keys = {
+      throttle: v < limit - 0.5 ? 1 : 0,
+      brake: v > limit + 1 ? 1 : 0,
+      steer,
+      handbrake: this.entering > 0,
+      boost: racer.finish === null && this.wantsBoost(dt, car, me, racer, inCorner, v < limit - 0.5),
+    };
+    return this.keys;
+  }
+
+  /** 커브를 빠져나와 앞이 곧을 때 쓴다. 쉬움 난이도는 늦거나 놓친다 */
+  private wantsBoost(dt: number, car: CarState, me: Seen, racer: Racer, inCorner: boolean, open: boolean): boolean {
+    if (car.boost > 0 || racer.boost.charge < 1) {
+      this.wait = 0;
+      return false;
+    }
+    const next = this.track.corners[this.corner];
+    if (inCorner || car.drifting || !open || (next && next.from - me.s < AI.clear)) {
+      this.wait = 0;
+      return false;
+    }
+    // 급커브와 급커브 사이가 기회 한 번이다
+    if (this.decided !== this.corner) {
+      const { boostDelay, boostMiss } = LEVELS[this.level];
+      this.decided = this.corner;
+      this.delay = lerp(boostDelay[0], boostDelay[1], hash(this.seed, this.id, this.corner, 903));
+      this.miss = hash(this.seed, this.id, this.corner, 904) < boostMiss;
+    }
+    this.wait += dt;
+    return !this.miss && this.wait >= this.delay;
+  }
+
+  /** 빈 차로를 골라 목표를 서서히 옮긴다 */
+  private chooseLane(dt: number, me: Seen, others: readonly Seen[], v: number): void {
+    this.hold -= dt;
+    // 부딪혀 밀려났으면 지금 있는 곳에서 다시 시작한다
+    if (Math.abs(this.line - me.d) > 5) this.line = me.d;
+    const ahead = (this.track.curvature(me.s + 60) + this.track.curvature(me.s + 130)) * 60;
+    const margin = lerp(9, 4, this.is.bold);
+    let best = this.goal;
+    let least = Infinity;
+    for (const lane of AI.lanes) {
+      const staying = Math.abs(lane - this.goal) < 1;
+      let cost = Math.abs(lane - this.is.lane) * 0.06 + Math.abs(lane - me.d) * 0.1 - clamp(ahead, -1, 1) * lane * 0.05 * this.is.skill;
+      for (const o of others) {
+        const gap = o.s - me.s;
+        const lo = Math.min(me.d, lane) - SIDE;
+        const hi = Math.max(me.d, lane) + SIDE;
+        const inWay = Math.abs(o.d - lane) < SIDE;
+        // 옆에 나란한 차나 뒤에서 금방 따라잡을 차가 있으면 들어가지 않는다
+        if (!staying && o.d > lo && o.d < hi && gap < LONG + margin * 0.4 && gap > -LONG - margin * 0.4 - Math.max(0, o.v - v) * 0.8) cost += 100;
+        // 앞차의 앞을 가로지르기에는 너무 가깝다
+        if (!staying && !inWay && gap > 0 && o.d > lo + SIDE && o.d < hi - SIDE && gap < (v - o.v) * (Math.abs(lane - me.d) / 5 + 0.5) + LONG) cost += 50;
+        if (inWay && gap > 0 && gap < 150) {
+          const closing = v - o.v;
+          if (gap < 25) cost += 1.5 * (1 - gap / 25);
+          if (closing > 0.5) cost += 6 * clamp(1 - (gap - LONG) / (closing * 5 + 8), 0, 1);
+        }
+      }
+      if (staying) cost -= 0.35;
+      if (cost < least) {
+        least = cost;
+        best = lane;
+      }
+    }
+    if (best !== this.goal && this.hold <= 0) {
+      this.goal = best;
+      this.hold = lerp(1.6, 0.7, this.is.bold);
+    }
+    // 빠를수록 옆으로 옮겨 가는 데도 앞으로 더 간다
+    const rate = clamp(v * 0.1, 2, 5) * dt;
+    this.line += clamp(this.goal - this.line, -rate, rate);
+  }
+}

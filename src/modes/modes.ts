@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
-import type { CarInput, CarState } from '../vehicle/physics';
+import type { CarInput, CarState, Ground } from '../vehicle/physics';
+import type { Rival } from './field';
 import type { Course, Pose } from '../world/gen/course';
 
 export type ModeId = 'free' | 'time' | 'ai' | 'duel';
@@ -47,10 +48,12 @@ export interface Play {
   readonly drive: boolean;
   /** 엔진 소리가 나는지 */
   readonly engine: boolean;
+  /** 같이 달리는 상대 차들 */
+  readonly rivals?: readonly Rival[];
   enter(): void;
   leave(): void;
   /** 새 맵이 깔렸을 때. 차를 놓을 자리를 돌려주면 거기서 시작한다 */
-  mapped?(course: Course, seed: string): Pose;
+  mapped?(course: Course, seed: string, ground: Ground): Pose;
   /** 누른 키 가운데 지금 쓸 수 있는 것만 남긴다 */
   control(keys: CarInput, car: CarState): CarInput;
   /** 물리 계산 한 번(1/120초)마다. 맵을 불러오는 동안에는 부르지 않는다 */

@@ -27,7 +27,7 @@
 - `npm run dev` 실행. 화면에 나온 주소를 브라우저로 연다
 - `npm test` 자동 테스트
 
-조작감 수치는 `src/config/tuning.ts`, 레이스 규칙의 수치는 `src/config/race.ts`, 해 높이나 안개 같은 분위기 값은 `src/config/look.ts` 에 모여 있다.
+조작감 수치는 `src/config/tuning.ts`, 레이스 규칙의 수치는 `src/config/race.ts`, AI 의 난이도는 `src/config/ai.ts`, 해 높이나 안개 같은 분위기 값은 `src/config/look.ts` 에 모여 있다.
 길 폭과 가드레일, 터널 벽의 자리는 `src/world/gen/width.ts` 에 있다. 바꾸면 `assets/blender/structures.py` 로 터널과 다리도 다시 만들어야 한다.
 
 ## 배포
@@ -51,10 +51,12 @@ python assets/blender/nature.py export
 python assets/blender/structure_tex.py
 python assets/blender/structures.py export
 npm run models
+npm run rivals
 ```
 
 첫 줄은 블렌더(5.3)를 파이썬 모듈로 설치한다. 파이썬 3.13 이 필요하다.
 `python assets/blender/car.py 폴더 draft 0123` 은 여러 각도의 확인용 그림만 뽑는다.
+`npm run rivals` 는 내 차 모델을 줄여 상대 차 모델을 만든다. 블렌더 없이 된다.
 `npm run models roadside` 처럼 이름을 주면 그것만 압축한다.
 
 도로 포장과 전봇대의 질감은 [Poly Haven](https://polyhaven.com) 의 CC0 텍스처(`asphalt_pit_lane`, `brushed_concrete`)로 만들었다.

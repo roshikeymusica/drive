@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Tuning } from '../config/tuning';
 import { inAir, inAirAll, underLamps } from '../world/atmosphere';
-import { DEG, clamp, damp, lerp, smoothstep } from '../core/math';
+import { clamp, damp, lerp, smoothstep } from '../core/math';
+import { CarMotion } from './carMotion';
 import { WHEEL_RADIUS, type CarState } from './physics';
 
 /**
@@ -14,8 +15,6 @@ import { WHEEL_RADIUS, type CarState } from './physics';
  */
 const SIDES = ['FL', 'FR', 'RL', 'RR'] as const;
 const WHEELS = SIDES.map((s) => `wheel_${s}`);
-
-const Y = new THREE.Vector3(0, 1, 0);
 
 interface Parts {
   body: THREE.Object3D;
@@ -40,7 +39,7 @@ function findParts(model: THREE.Object3D): Parts {
 }
 
 /** 차 밑바닥의 부드러운 그늘. 해가 가려진 곳에서도 차가 도로에 붙어 보이게 한다 */
-function underShadow(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+export function underShadow(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
   const w = 64;
   const h = 128;
   const px = new Uint8Array(w * h * 4);
@@ -67,18 +66,18 @@ export class CarVisual {
   readonly root = new THREE.Group();
   private model: THREE.Object3D;
   private parts: Parts;
-  private roll = 0;
-  private pitch = 0;
-  private readonly up = new THREE.Vector3(0, 1, 0);
-  private readonly normal = new THREE.Vector3();
-  private readonly yaw = new THREE.Quaternion();
-
+  private readonly motion = new CarMotion();
   private readonly shade = underShadow();
 
   constructor(model: THREE.Object3D) {
     this.root.add(this.shade);
     this.model = model;
     this.parts = this.attach(model);
+  }
+
+  /** 지금 쓰는 모델. 상대 차가 재질을 같이 쓴다 */
+  get source(): THREE.Object3D {
+    return this.model;
   }
 
   /** 기울어지는 차체. 배기구에 붙는 효과가 따라간다 */
@@ -121,21 +120,13 @@ export class CarVisual {
   }
 
   update(c: CarState, braking: boolean, t: Tuning, dt: number): void {
-    // 땅 기울기에 맞춰 눕힌 다음 차 방향으로 돌린다
-    if (c.grounded) this.normal.set(-c.gradX, 1, -c.gradZ).normalize();
-    this.up.lerp(this.normal, damp(c.grounded ? 16 : 1, dt)).normalize();
-    this.root.quaternion.setFromUnitVectors(Y, this.up).multiply(this.yaw.setFromAxisAngle(Y, c.heading));
+    const m = this.motion;
+    m.update(c, t, dt);
+    this.root.quaternion.copy(m.turn);
     this.shade.material.opacity += ((c.grounded ? 1 : 0) - this.shade.material.opacity) * damp(12, dt);
-    const k = damp(7, dt);
-    this.roll += (clamp(c.accelLeft / 30, -1, 1) * t.bodyRoll - this.roll) * k;
-    this.pitch += (clamp(-c.accelForward / 30, -1, 1) * t.bodyPitch - this.pitch) * k;
     const { body, wheels, calipers, brakeLights } = this.parts;
-    body.rotation.set(this.pitch, 0, this.roll);
-
-    // 드리프트 중에는 앞바퀴가 실제 진행 방향을 향한다(카운터 스티어)
-    const normal = c.steer * lerp(30, 10, clamp(c.forwardSpeed / 50, 0, 1)) * DEG;
-    const counter = clamp(-c.slip + c.steer * 8 * DEG, -40 * DEG, 40 * DEG);
-    const front = lerp(normal, counter, c.driftAmount);
+    body.rotation.set(m.pitch, 0, m.roll);
+    const { front } = m;
     wheels.forEach((w, i) => w.rotation.set(c.wheelSpin, i < 2 ? front : 0, 0));
     calipers.forEach((w, i) => w.rotation.set(0, i < 2 ? front : 0, 0));
     if (brakeLights) brakeLights.emissiveIntensity = braking ? 30 : 5;

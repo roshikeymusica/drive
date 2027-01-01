@@ -1,8 +1,9 @@
 import type * as THREE from 'three';
 import type { Shot } from '../audio/sound';
 import { Picker, type Choice } from '../ui/picker';
-import type { CarInput, CarState } from '../vehicle/physics';
+import type { CarInput, CarState, Ground } from '../vehicle/physics';
 import type { Course, Pose } from '../world/gen/course';
+import type { Field, Rival } from './field';
 import type { Frame, ModeId, Play } from './modes';
 import { Race, formatTime } from './race';
 import type { BestTime } from './records';
@@ -17,6 +18,8 @@ export interface Handlers {
   onMap: (fresh: boolean) => void;
   onMain: () => void;
   onSound: (shot: Shot) => void;
+  /** 내 차가 다른 차와 부딪혔을 때. speed 는 부딪힌 빠르기(m/s) */
+  onCrash: (speed: number) => void;
 }
 
 /** 준비 화면과 결과 화면. 레이스 모드들이 하나를 같이 쓴다 */
@@ -24,7 +27,7 @@ export class MatchUi {
   readonly ready = new Picker($('#ready'));
   readonly result = new Picker($('#result'));
 
-  openReady(title: string, about: string, choices: readonly Choice[], best: readonly BestTime[] | null = null): void {
+  openReady(title: string, about: string, choices: readonly Choice[], best: readonly BestTime[] | null = null, at = 0): void {
     $('#ready h1').textContent = title;
     $('#ready-about').textContent = about;
     const box = $('#records');
@@ -39,7 +42,7 @@ export class MatchUi {
       }
       return row;
     }));
-    this.ready.show(choices);
+    this.ready.show(choices, at);
   }
 
   openResult(title: string, note: string, choices: readonly Choice[]): void {
@@ -63,6 +66,8 @@ export abstract class Match implements Play {
   protected seed = '';
   readonly match = true;
   private race: Race | null = null;
+  private field: Field | null = null;
+  private ground: Ground | null = null;
   private readonly hud = $('#race');
   private readonly rank = $('#rank');
   private readonly rankNow = $('#rank b');
@@ -98,14 +103,19 @@ export abstract class Match implements Play {
     return ['완주했어요', `기록 ${formatTime(time)}`];
   }
 
-  private more(): Choice[] {
+  /** 상대 차들. 혼자 달리는 모드는 없다 */
+  protected makeField(_race: Race, _ground: Ground): Field | null {
+    return null;
+  }
+
+  protected more(): Choice[] {
     return [
       { name: '새 맵', run: () => this.on.onMap(true) },
       { name: '메인으로', run: () => this.on.onMain() },
     ];
   }
   protected readyChoices(): Choice[] {
-    return [{ name: '시작하기', run: () => this.begin() }, ...this.more()];
+    return [{ name: '시작하기', run: () => this.start() }, ...this.more()];
   }
 
   get drive(): boolean {
@@ -115,11 +125,18 @@ export abstract class Match implements Play {
     return this.race !== null && this.race.phase !== 'ready' && this.race.me.stall === 0;
   }
 
+  get rivals(): readonly Rival[] {
+    return this.field?.rivals ?? [];
+  }
+  protected get rankNumber(): number {
+    return this.race!.rank;
+  }
+
   enter(): void {}
 
   leave(): void {
     this.clear();
-    this.race = null;
+    this.race = this.field = null;
     this.again = false;
     delete document.body.dataset.screen;
   }
@@ -131,14 +148,15 @@ export abstract class Match implements Play {
     this.help.classList.add('off');
   }
 
-  mapped(course: Course, seed: string): Pose {
+  mapped(course: Course, seed: string, ground: Ground): Pose {
     this.clear();
     this.seed = seed;
-    this.race = new Race(course);
+    this.ground = ground;
+    this.lineUp(course);
     this.time = 0;
-    const { slot } = this.race;
+    const { slot } = this.race!;
     if (this.again) {
-      this.begin(slot);
+      this.start();
     } else {
       document.body.dataset.screen = 'ready';
       this.showReady();
@@ -147,10 +165,17 @@ export abstract class Match implements Play {
     return slot;
   }
 
-  private begin(at = this.race!.slot): void {
+  /** 모두를 출발선에 세운다 */
+  private lineUp(course: Course): void {
+    this.race = new Race(course);
+    this.field = this.makeField(this.race, this.ground!);
+  }
+
+  protected start(): void {
     this.clear();
     delete document.body.dataset.screen;
-    this.race!.begin(at);
+    this.lineUp(this.race!.course); // 난이도가 바뀌었을 수 있다
+    this.race!.begin(this.race!.slot);
     this.since = this.counted = this.lastRank = this.done = 0;
     this.car = null;
     this.boosting = this.full = false;
@@ -165,12 +190,14 @@ export abstract class Match implements Play {
 
   step(dt: number, car: CarState, keys: CarInput): void {
     this.race!.step(dt, car, keys);
+    const hit = this.field?.step(dt, car) ?? 0;
+    if (hit > 1.5) this.on.onCrash(hit);
     this.car = car;
   }
 
   respawn(): Pose | null {
     const race = this.race!;
-    const pose = race.phase === 'racing' ? race.me.respawn() : null;
+    const pose = race.phase === 'racing' ? race.respawn(race.me, this.field?.cars()) : null;
     if (pose) this.on.onSound('starter');
     return pose;
   }

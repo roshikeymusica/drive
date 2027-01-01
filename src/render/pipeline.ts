@@ -7,6 +7,7 @@ import type { Quality } from './quality';
  *   장면(밝기 제한 없이) → 구석 그늘(SSAO) → 빛 번짐(블룸) → 모션 블러, 색 보정, 화면 출력
  */
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const MAX_CARS = 5; // 움직임 번짐에서 빼는 차의 수
 const BLOOM_LEVELS = 6;
 
 const pass = (uniforms: Record<string, THREE.IUniform>, fragmentShader: string, extra: THREE.ShaderMaterialParameters = {}) =>
@@ -97,15 +98,21 @@ export class Pipeline {
   private readonly final = pass({
     tScene: { value: null }, tDepth: { value: null }, tBloom: { value: null }, tAo: { value: null },
     uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() },
-    uCar: { value: new THREE.Matrix4() }, uBlur: { value: 0 }, uFrame: { value: 0 },
+    uCars: { value: Array.from({ length: MAX_CARS }, () => new THREE.Matrix4()) }, uCount: { value: 1 }, uBlur: { value: 0 }, uFrame: { value: 0 },
     uSharp: { value: new THREE.Vector3() },
   }, /* glsl */ `
     ${DEPTH_GLSL}
     uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tAo;
-    uniform mat4 uInvView; uniform mat4 uPrev; uniform mat4 uCar; uniform float uBlur; uniform float uFrame; uniform vec3 uSharp;
+    uniform mat4 uInvView; uniform mat4 uPrev; uniform mat4 uCars[${MAX_CARS}]; uniform int uCount; uniform float uBlur; uniform float uFrame; uniform vec3 uSharp;
     vec3 worldAt(vec2 uv) { return (uInvView * vec4(viewAt(uv), 1.0)).xyz; }
-    // 차는 카메라와 같이 움직이니 번지면 안 된다
-    bool onCar(vec3 w) { vec3 p = abs((uCar * vec4(w, 1.0)).xyz - vec3(0.0, 0.72, 0.0)); return p.x < 1.25 && p.y < 0.72 && p.z < 2.5; }
+    // 같이 달리는 차는 카메라와 같이 움직이니 번지면 안 된다
+    bool onCar(vec3 w) {
+      for (int i = 0; i < uCount; i++) {
+        vec3 p = abs((uCars[i] * vec4(w, 1.0)).xyz - vec3(0.0, 0.72, 0.0));
+        if (p.x < 1.25 && p.y < 0.72 && p.z < 2.5) return true;
+      }
+      return false;
+    }
     float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
     vec3 lit(vec2 uv) { return min(texture2D(tScene, uv).rgb, 80.0) * texture2D(tAo, uv).r; }
     vec3 tone(vec3 c) { // ACES 근사(Hill)
@@ -199,7 +206,8 @@ export class Pipeline {
     this.renderer.render(this.quad, this.flat);
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, car: THREE.Object3D, dt: number, blur: number): void {
+  /** cars 는 번지면 안 되는 차들의 자리. 내 차가 먼저, 그다음 가까운 차부터 */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, cars: readonly THREE.Matrix4[], dt: number, blur: number): void {
     const r = this.renderer;
     const auto = r.autoClear;
     r.setRenderTarget(this.scene);
@@ -245,7 +253,8 @@ export class Pipeline {
     u.uInvProj!.value.copy(camera.projectionMatrixInverse);
     u.uInvView!.value.copy(camera.matrixWorld);
     u.uPrev!.value.copy(this.prevViewProj);
-    u.uCar!.value.copy(car.matrixWorld).invert();
+    u.uCount!.value = Math.min(cars.length, MAX_CARS);
+    for (let i = 0; i < u.uCount!.value; i++) u.uCars!.value[i].copy(cars[i]).invert();
     // 번지는 길이는 프레임 수와 무관하게 항상 1/60초의 절반쯤
     u.uBlur!.value = this.quality.motionBlur && this.hasPrev && dt > 0 ? Math.min((blur * 0.5) / 60 / dt, 3) : 0;
     u.uFrame!.value = (u.uFrame!.value + 1) % 64;

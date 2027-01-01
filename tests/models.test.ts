@@ -140,3 +140,32 @@ it('자연물: 세 단계 모형이 다 있고, 삼각형 수를 지키고, 게�
   }
   for (const t of root.listTextures()) expect(t.getMimeType()).toBe('image/ktx2');
 });
+
+it('상대 차 모델: 내 차와 크기가 같고, 삼각형 수를 지키고, 그림은 들어 있지 않다', async () => {
+  const root = await read('rivals');
+  const car = (await read('car')).listMaterials().map((m) => m.getName());
+  const count = { near: 0, far: 0 };
+  const reach = [0, 0, 0];
+  for (const n of root.listNodes()) {
+    if (!n.getMesh()) continue;
+    const level = n.getName().startsWith('near_') ? 'near' : 'far';
+    const wheel = n.getName().endsWith('wheel');
+    for (const p of n.getMesh()!.listPrimitives()) {
+      count[level] += (p.getIndices()!.getCount() / 3) * (wheel ? 4 : 1);
+      expect(car).toContain(p.getMaterial()!.getName());
+      const pos = p.getAttribute('POSITION')!;
+      const m = n.getWorldMatrix();
+      const e: number[] = [];
+      for (let i = 0; i < pos.getCount(); i++) {
+        pos.getElement(i, e);
+        for (let a = 0; a < 3; a++) reach[a] = Math.max(reach[a]!, Math.abs(m[a]! * e[0]! + m[a + 4]! * e[1]! + m[a + 8]! * e[2]! + m[a + 12]!));
+      }
+    }
+  }
+  expect(count.near).toBeLessThanOrEqual(15_000);
+  expect(count.far).toBeLessThanOrEqual(2_000);
+  expect(reach[1]).toBeGreaterThan(1.1);
+  expect(reach[2]).toBeGreaterThan(2.1);
+  expect(reach[2]).toBeLessThan(2.35);
+  expect(root.listTextures()).toHaveLength(0);
+});

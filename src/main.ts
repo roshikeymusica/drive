@@ -25,6 +25,7 @@ import { Menu } from './ui/menu';
 import { SeedBar, randomSeed } from './ui/seedBar';
 import { effectiveQuality, loadSettings } from './ui/settings';
 import { CarVisual, createPlaceholderCar } from './vehicle/carModel';
+import { Fleet } from './vehicle/fleet';
 import { ChaseCamera } from './vehicle/chaseCamera';
 import { collide, type Hit } from './vehicle/collision';
 import { createCar, interpolateCar, sinkCar, stepCar } from './vehicle/physics';
@@ -66,7 +67,14 @@ function start(): void {
   let modelsReady = false;
   const modelWait = setTimeout(() => { modelsReady = true; }, 15000);
   void Promise.all([
-    models.load('car').then((m) => m && visual.replace(m)),
+    Promise.all([models.load('car'), models.load('rivals')]).then(([car, rivals]) => {
+      if (!car || !visual.replace(car) || !rivals) return;
+      try {
+        fleet.use(rivals, car);
+      } catch (e) {
+        console.warn(e);
+      }
+    }),
     models.load('nature').then((m) => m && world.useNature(m)),
     models.load('roadside').then((m) => m && world.useRoadside(m)),
   ]).then(() => {
@@ -79,7 +87,8 @@ function start(): void {
   const tires = new TireFx();
   const burst = new Burst();
   const boostFx = new BoostFx();
-  world.scene.add(visual.root, tires.group, burst.points, boostFx.group);
+  const fleet = new Fleet();
+  world.scene.add(visual.root, tires.group, burst.points, boostFx.group, fleet.group);
 
   // 물리 상태 둘(직전, 현재)과 그 사이를 이은 화면용 하나
   let car = createCar();
@@ -207,7 +216,7 @@ function start(): void {
     obstacles = new Obstacles(ground.terrain, world.broken);
     sinking = null;
     fade.style.opacity = '0';
-    const start = play.mapped?.(new Course(ground.terrain.road), text);
+    const start = play.mapped?.(new Course(ground.terrain.road), text, ground);
     if (start) place(start);
     else putOnRoad(ground.terrain.road.xAt(30), 30, 0);
     waiting = true;
@@ -225,6 +234,14 @@ function start(): void {
     onMap: (fresh) => (fresh ? seedBar.set(randomSeed()) : seedBar.again()),
     onMain: () => goTitle(),
     onSound: (shot) => sound?.play(shot, 1),
+    onCrash: (speed) => {
+      const k = clamp(speed / 25, 0.1, 1);
+      chase.kick(k * 0.8);
+      if (crashTimer > 0) return; // 비비는 동안 소리가 겹치지 않게
+      crashTimer = 0.18;
+      sound?.play('thud', k);
+      burst.emit('spark', 6 + k * 22, [car.x - origin.x, car.y + 0.6, car.z - origin.z], [1, 0.25], [car.vx * 0.6, 1.5, car.vz * 0.6], 4);
+    },
   };
   const modes: Partial<Record<ModeId, Play>> = {
     free: new Free(),
@@ -316,6 +333,7 @@ function start(): void {
   let fps = 60;
   let statTimer = 1;
   let sparkTimer = 0;
+  let crashTimer = 0;
   let staged = false;
   let last = performance.now();
 
@@ -355,6 +373,7 @@ function start(): void {
       tires.shift(dx, dz);
       burst.shift(dx, dz);
       boostFx.shift(dx, dz);
+      fleet.shift(dx, dz);
       world.setOrigin(origin.x, origin.z);
       pipeline.shift(dx, dz);
     });
@@ -373,7 +392,10 @@ function start(): void {
       pipeline.cut();
     }
     if (!shot) chase.update(shown, px, pz, tune, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
-    boostFx.update(shown.boost > 0, visual.body, chase.camera, dt);
+    visual.body.updateWorldMatrix(true, false);
+    boostFx.update(shown.boost > 0, visual.body.matrixWorld, chase.camera, dt);
+    fleet.update(play.rivals ?? [], alpha, origin, chase.camera, tune, dt);
+    crashTimer -= dt;
     const room = ground.indoors(shown.x, shown.z, shown.y);
     indoor.uIndoor.value.set((room?.x ?? 0) - origin.x, room?.y ?? 0, (room?.z ?? 0) - origin.z, room?.dark ?? 0);
     for (const fx of [tires, burst]) fx.setViewport(renderer.domElement.height * auto.scale, chase.camera.fov);
@@ -395,7 +417,7 @@ function start(): void {
         loading.classList.add('off');
       }
     }
-    pipeline.render(world.scene, chase.camera, visual.root, dt, tune.motionBlur);
+    pipeline.render(world.scene, chase.camera, [visual.root.matrixWorld, ...fleet.close], dt, tune.motionBlur);
     if (!waiting && !paused && auto.tick(raw)) pipeline.resize(effectiveQuality(settings), auto.scale);
 
     if (sound) {
@@ -428,7 +450,7 @@ function start(): void {
     // 자동 확인용. 배포판에는 들어가지 않는다
     Object.assign(window, {
       __drive: {
-        renderer, origin, world, pipeline, chase, visual, auto, settings, applyGraphics, putOnRoad, Sound,
+        renderer, origin, world, pipeline, fleet, chase, visual, auto, settings, applyGraphics, putOnRoad, Sound,
         get car() { return car; },
         get play() { return play; },
         set: (v: object) => { Object.assign(car, v); before = { ...car }; },

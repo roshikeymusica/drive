@@ -85,8 +85,8 @@ export class BoostFx {
     for (const points of this.trail) for (const p of points) { p.x -= dx; p.z -= dz; }
   }
 
-  /** body 는 기울어지는 차체 */
-  update(on: boolean, body: THREE.Object3D, camera: THREE.Camera, dt: number): void {
+  /** body 는 기울어지는 차체의 자리 */
+  update(on: boolean, body: THREE.Matrix4, camera: THREE.Camera, dt: number): void {
     this.power += ((on ? 1 : 0) - this.power) * damp(on ? 14 : 7, dt);
     this.group.visible = this.power > 0.02;
     if (!this.group.visible) {
@@ -95,10 +95,9 @@ export class BoostFx {
     }
     this.uniforms.uPower.value = this.power;
     this.uniforms.uTime.value = (this.uniforms.uTime.value + dt) % 100;
-    body.updateWorldMatrix(true, false);
-    this.flames.matrix.copy(body.matrixWorld);
+    this.flames.matrix.copy(body);
 
-    const head = PIPES.map((p) => p.clone().applyMatrix4(body.matrixWorld));
+    const head = PIPES.map((p) => p.clone().applyMatrix4(body));
     // 맨 앞은 늘 지금 배기구에 붙어 있고, 충분히 움직였을 때만 마디를 하나 남긴다
     if (this.trail.length > 1 && this.trail[1]![0]!.distanceTo(head[0]!) < GAP) this.trail[0] = head;
     else this.trail.unshift(head);
