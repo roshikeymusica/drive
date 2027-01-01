@@ -1,3 +1,6 @@
+/** 훨씬 작아지는 압축(ETC1S). 크기를 줄이는 것보다 선명하지만 색이 조금 뭉친다. 요철 그림에는 쓰지 않는다 */
+const SMALL = { isUASTC: false, enableRDO: false, needSupercompression: false, qualityLevel: 255, compressionLevel: 2 };
+
 /** 모델마다 줄일 삼각형 수(메시 이름의 앞부분 기준)와 붙일 그림 */
 export const MODELS = {
   car: {
@@ -23,6 +26,7 @@ export const MODELS = {
     error: 0.3,
     flags: ['Permissive'], // 멀리서만 쓰니 펼친 그림의 경계가 조금 어긋나도 된다
     ktx2: { isUASTC: true, enableRDO: true, rdoQualityLevel: 3, needSupercompression: true },
+    each: { 'rock_atlas_color.png': SMALL, 'cliff_atlas_color.png': SMALL },
     textures: {
       foliage: { color: 'foliage_color.png', normal: 'foliage_normal_s.png' },
       rock: { color: 'rock_atlas_color.png', normal: 'rock_atlas_normal_s.png' },
@@ -41,6 +45,7 @@ export const MODELS = {
     lockUV: 2240 / 3072, // 이 아래 그림(창문, 문, 조명)을 쓰는 낱장은 지우지 않는다
     flags: ['Permissive'],
     ktx2: { isUASTC: true, enableRDO: true, rdoQualityLevel: 4, needSupercompression: true },
+    each: { 'structure_color.png': SMALL, 'structure_normal.png': { scale: 0.5 } },
     textures: { structure: { color: 'structure_color.png', orm: 'structure_orm.png', normal: 'structure_normal.png' } },
   },
 };

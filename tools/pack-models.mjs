@@ -103,7 +103,7 @@ async function pack(name, spec) {
   }
   await doc.transform(
     dedup(), prune({ keepAttributes: false, keepLeaves: true }),
-    PREVIEW ? textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 92 }) : ktx2Parallel(spec.ktx2),
+    PREVIEW ? textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 92 }) : ktx2Parallel(spec.ktx2, spec.each),
     reorder({ encoder: MeshoptEncoder, target: 'size' }),
     // 모든 부품이 같은 눈금을 써야 맞닿은 곳에 틈이 안 생긴다
     quantize({ quantizationVolume: 'scene', quantizePosition: 16, quantizeNormal: 10, quantizeTexcoord: 13, quantizeColor: 8 }),

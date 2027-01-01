@@ -27,15 +27,21 @@ const encode = (image, options) => new Promise((done, fail) => {
   w.once('error', fail);
 });
 
-/** gltf-transform 단계 */
-export const ktx2Parallel = (options) => async (doc) => {
+const shrink = async (image, scale) => {
+  const { width, height } = await sharp(image).metadata();
+  return new Uint8Array(await sharp(image).resize(Math.round(width * scale), Math.round(height * scale), { kernel: 'lanczos3' }).png().toBuffer());
+};
+
+/** gltf-transform 단계. each 에는 그림마다 다르게 할 설정을 적는다. scale 은 크기를 줄이는 비율 */
+export const ktx2Parallel = (options, each = {}) => async (doc) => {
   await mkdir(CACHE, { recursive: true });
   doc.createExtension(KHRTextureBasisu).setRequired(true);
   const jobs = doc.getRoot().listTextures().map((texture) => async () => {
     const slots = listTextureSlots(texture);
     const color = slots.some((s) => /baseColor|emissive/.test(s));
-    const opt = { generateMipmap: true, ...options, isNormalMap: slots.includes('normalTexture'), isPerceptual: color, isSetKTX2SRGBTransferFunc: color };
-    const image = texture.getImage();
+    const { scale, ...own } = each[texture.getName()] ?? {};
+    const opt = { generateMipmap: true, ...options, ...own, isNormalMap: slots.includes('normalTexture'), isPerceptual: color, isSetKTX2SRGBTransferFunc: color };
+    const image = scale ? await shrink(texture.getImage(), scale) : texture.getImage();
     const file = new URL(`${createHash('sha1').update(image).update(JSON.stringify(opt)).digest('hex')}.ktx2`, CACHE);
     const data = await readFile(file).catch(async () => {
       const fresh = await encode(image, opt);
