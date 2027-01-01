@@ -1,0 +1,298 @@
+import { clamp, lerp } from '../../core/math';
+import { hash, noise1, stream } from '../../core/random';
+
+/**
+ * 시드로 만드는 해안도로.
+ *
+ * 길은 큰 방향으로 항상 +Z 로 나아간다. z 를 SEGMENT 길이로 나눈 구간마다
+ * 시드와 구간 번호만으로 모양을 정하고, 구간이 만나는 곳의 위치, 방향, 굽은 정도를
+ * 똑같이 맞춰 이어 붙인다. 그래서
+ *  - 어느 구간부터 만들어도 같은 길이 나온다
+ *  - z 가 계속 늘어나기만 해서 길이 겹칠 수 없다
+ *
+ * 좌우 거리 d 는 길 진행 방향의 왼쪽(언덕 쪽)이 +, 오른쪽(바다 쪽)이 -.
+ */
+export const SEGMENT = 2400;
+export const ROAD_HALF = 5.5; // 포장된 폭의 절반
+export const LANE = 2.75;
+export const RAIL_D = -7.3; // 가드레일 위치
+const STEP = 4; // 길을 이루는 점 사이 거리
+const RAIL_GROUP = 8; // 가드레일은 이만큼씩 묶어서 켜고 끈다
+const START_STRAIGHT = 120;
+
+const RAD = Math.PI / 180;
+
+export type SectionKind = 'straight' | 'gentle' | 'medium' | 's' | 'drift';
+
+/** 서서히 굽었다가 서서히 풀리는 한 번의 커브 (각도가 0이면 직선) */
+interface Piece {
+  len: number;
+  ramp: number;
+  curvature: number;
+}
+
+const straight = (len: number): Piece => ({ len, ramp: 0, curvature: 0 });
+
+function turn(angle: number, radius: number): Piece {
+  const arc = Math.abs(angle) * radius;
+  const ramp = Math.min(clamp(radius * 0.35, 30, 90), arc);
+  return { len: arc + ramp, ramp, curvature: Math.sign(angle) / radius };
+}
+
+/** 조각 안에서 u 미터 갔을 때까지 꺾인 각도 */
+function turned(p: Piece, u: number): number {
+  if (p.curvature === 0) return 0;
+  const S = (t: number) => t * t * t - (t * t * t * t) / 2;
+  const { ramp: r, len } = p;
+  if (u < r) return p.curvature * r * S(u / r);
+  if (u <= len - r) return p.curvature * (r / 2 + u - r);
+  return p.curvature * (len - r - r * S((len - u) / r));
+}
+
+/** 구간 종류별 모양. 좌우로 꺾은 각도의 합은 항상 0이라 끝나면 다시 큰 방향을 본다. */
+function section(kind: SectionKind, side: number, rnd: () => number): Piece[] {
+  const range = (a: number, b: number) => lerp(a, b, rnd());
+  switch (kind) {
+    case 'straight':
+      return [straight(range(250, 550))];
+    case 'gentle': {
+      const a = side * range(13, 21) * RAD;
+      const r = range(450, 800);
+      return [turn(a, r), turn(-2 * a, r), turn(a, r)];
+    }
+    case 'medium': {
+      const a = side * range(26, 42) * RAD;
+      return [turn(a, range(170, 340)), straight(range(30, 130)), turn(-a, range(170, 340))];
+    }
+    case 's': {
+      const a = side * range(24, 34) * RAD;
+      const r = range(125, 220);
+      return [turn(a, r), turn(-2 * a, r), turn(2 * a, r), turn(-2 * a, r), turn(a, r)];
+    }
+    case 'drift': {
+      const a = side * range(36, 47) * RAD;
+      const link = range(20, 70);
+      return [turn(a, range(140, 190)), straight(link), turn(-2 * a, range(88, 118)), straight(link), turn(a, range(140, 190))];
+    }
+  }
+}
+
+function pickKind(r: number): SectionKind {
+  if (r < 0.16) return 'straight';
+  if (r < 0.42) return 'gentle';
+  if (r < 0.68) return 'medium';
+  if (r < 0.86) return 's';
+  return 'drift';
+}
+
+/** 조각들을 따라 걸으며 지나간 거리를 잰다. emit 은 점마다 불린다. */
+function walk(pieces: Piece[], steps: number, emit?: (i: number, x: number, z: number) => void): { x: number; z: number } {
+  const total = pieces.reduce((n, p) => n + p.len, 0);
+  const ds = total / steps;
+  let x = 0;
+  let z = 0;
+  let k = 0;
+  let begin = 0;
+  let base = 0;
+  const headingAt = (s: number) => {
+    while (k < pieces.length - 1 && s > begin + pieces[k]!.len) {
+      base += turned(pieces[k]!, pieces[k]!.len);
+      begin += pieces[k++]!.len;
+    }
+    return base + turned(pieces[k]!, Math.min(s - begin, pieces[k]!.len));
+  };
+  emit?.(0, 0, 0);
+  for (let i = 0; i < steps; i++) {
+    const h = headingAt((i + 0.5) * ds);
+    x += Math.sin(h) * ds;
+    z += Math.cos(h) * ds;
+    emit?.(i + 1, x, z);
+  }
+  return { x, z };
+}
+
+export interface RoadSegment {
+  readonly index: number;
+  readonly count: number; // 점 개수
+  readonly x: Float64Array;
+  readonly z: Float64Array;
+  readonly y: Float64Array;
+  readonly heading: Float64Array;
+  readonly curvature: Float64Array;
+  /** 차선 무늬용 거리. 구간 끝이 점선 간격(12m)의 배수라 이음새가 안 보인다 */
+  readonly s: Float64Array;
+  readonly kinds: readonly SectionKind[];
+}
+
+export interface RoadHit {
+  segment: RoadSegment;
+  piece: number;
+  /** 길 중심에서의 거리. 왼쪽 + */
+  d: number;
+  x: number;
+  z: number;
+  y: number;
+  heading: number;
+  curvature: number;
+}
+
+/** 커브에서 안쪽으로 기우는 정도(1m 옆으로 갈 때 높이 변화) */
+export const bankOf = (curvature: number) => clamp(curvature * 6, -0.07, 0.07);
+
+export class Road {
+  private readonly cache = new Map<number, RoadSegment>();
+  /** 가드레일이 필요한지 판단할 때 쓴다. 지형이 연결해 준다 */
+  railNeeded: (x: number, z: number, heading: number, y: number) => boolean = () => false;
+  private readonly rails = new Map<number, Uint8Array>();
+
+  constructor(readonly seed: number) {}
+
+  /** 길의 높이. z 만으로 정해진다 */
+  elevation(z: number): number {
+    return 11 + 44 * noise1(this.seed, z / 1100, 11) + 5 * noise1(this.seed, z / 340, 12);
+  }
+
+  private anchor(k: number): number {
+    return (hash(this.seed, k, 0, 21) - 0.5) * 200;
+  }
+
+  segment(k: number): RoadSegment {
+    let seg = this.cache.get(k);
+    if (!seg) {
+      if (this.cache.size > 24) {
+        this.cache.clear();
+        this.rails.clear();
+      }
+      seg = this.build(k);
+      this.cache.set(k, seg);
+    }
+    return seg;
+  }
+
+  private build(k: number): RoadSegment {
+    const rnd = stream(this.seed, k, 22);
+    const from = this.anchor(k);
+    const shift = this.anchor(k + 1) - from;
+    const pieces: Piece[] = [straight(START_STRAIGHT)];
+    const kinds: SectionKind[] = [];
+    let usedZ = START_STRAIGHT;
+    let usedX = 0;
+    for (let tries = 0; tries < 8; tries++) {
+      const kind = pickKind(rnd());
+      const need = shift - usedX;
+      const coin = rnd() < 0.5 ? -1 : 1;
+      const part = section(kind, Math.abs(need) > 70 ? Math.sign(need) : coin, rnd);
+      const size = walk(part, Math.ceil(part.reduce((n, p) => n + p.len, 0) / 2));
+      if (usedZ + size.z > SEGMENT - 60) continue; // 안 들어가면 다른 종류를 뽑아 본다
+      pieces.push(...part);
+      kinds.push(kind);
+      usedZ += size.z;
+      usedX += size.x;
+    }
+    pieces.push(straight(SEGMENT - usedZ));
+
+    const total = pieces.reduce((n, p) => n + p.len, 0);
+    const steps = Math.round(total / STEP);
+    const count = steps + 1;
+    const x = new Float64Array(count);
+    const z = new Float64Array(count);
+    const end = walk(pieces, steps, (i, px, pz) => { x[i] = px; z[i] = pz; });
+    const y = new Float64Array(count);
+    const s = new Float64Array(count);
+    const heading = new Float64Array(count);
+    const curvature = new Float64Array(count);
+    const z0 = k * SEGMENT;
+    const fix = shift - end.x;
+    for (let i = 0; i < count; i++) {
+      const t = clamp((z[i]! / end.z), 0, 1);
+      // 남는 좌우 차이는 구간 전체에 걸쳐 아주 완만하게 나눠 메운다
+      x[i] = from + x[i]! + fix * t * t * t * (t * (t * 6 - 15) + 10);
+      z[i] = z0 + t * SEGMENT;
+    }
+    z[steps] = (k + 1) * SEGMENT;
+    x[steps] = this.anchor(k + 1);
+    for (let i = 0; i < count; i++) {
+      y[i] = this.elevation(z[i]!);
+      if (i > 0) s[i] = s[i - 1]! + Math.hypot(x[i]! - x[i - 1]!, z[i]! - z[i - 1]!);
+      if (i > 0 && i < steps) heading[i] = Math.atan2(x[i + 1]! - x[i - 1]!, z[i + 1]! - z[i - 1]!);
+    }
+    for (let i = 1; i < steps; i++) {
+      curvature[i] = (heading[i + 1]! - heading[i - 1]!) / (s[i + 1]! - s[i - 1]!);
+    }
+    const length = s[steps]!;
+    const scale = (Math.round(length / 12) * 12) / length;
+    for (let i = 0; i < count; i++) s[i]! *= scale;
+    return { index: k, count, x, z, y, heading, curvature, s, kinds };
+  }
+
+  /** z 이하인 마지막 점의 번호 */
+  private find(seg: RoadSegment, z: number): number {
+    let lo = 0;
+    let hi = seg.count - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (seg.z[mid]! <= z) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /** 그 z 에서 길 중심의 x */
+  xAt(z: number): number {
+    const seg = this.segment(Math.floor(z / SEGMENT));
+    const i = this.find(seg, z);
+    const t = clamp((z - seg.z[i]!) / (seg.z[i + 1]! - seg.z[i]!), 0, 1);
+    return lerp(seg.x[i]!, seg.x[i + 1]!, t);
+  }
+
+  /** range 미터 안에서 가장 가까운 길 위의 점. 없으면 null */
+  nearest(x: number, z: number, range: number): RoadHit | null {
+    // 길이 비스듬해도(최대 약 57도) 이보다 멀면 range 안에 들어올 수 없다
+    if (Math.abs(x - this.xAt(z)) > range * 1.9) return null;
+    let best = range * range;
+    let hit: { seg: RoadSegment; i: number; t: number } | null = null;
+    const k1 = Math.floor((z + range) / SEGMENT);
+    for (let k = Math.floor((z - range) / SEGMENT); k <= k1; k++) {
+      const seg = this.segment(k);
+      for (let i = this.find(seg, z - range); i < seg.count - 1 && seg.z[i]! <= z + range; i++) {
+        const ax = seg.x[i]!;
+        const az = seg.z[i]!;
+        const bx = seg.x[i + 1]! - ax;
+        const bz = seg.z[i + 1]! - az;
+        const t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz), 0, 1);
+        const dx = x - ax - bx * t;
+        const dz = z - az - bz * t;
+        const dd = dx * dx + dz * dz;
+        if (dd < best) {
+          best = dd;
+          hit = { seg, i, t };
+        }
+      }
+    }
+    if (!hit) return null;
+    const { seg, i, t } = hit;
+    const mix = (a: Float64Array) => lerp(a[i]!, a[i + 1]!, t);
+    const hx = mix(seg.x);
+    const hz = mix(seg.z);
+    const heading = mix(seg.heading);
+    const side = (x - hx) * Math.cos(heading) - (z - hz) * Math.sin(heading);
+    return {
+      segment: seg, piece: i, d: Math.sign(side) * Math.sqrt(best),
+      x: hx, z: hz, y: mix(seg.y), heading, curvature: mix(seg.curvature),
+    };
+  }
+
+  /** 이 조각의 바다 쪽에 가드레일이 있는지 */
+  hasRail(seg: RoadSegment, piece: number): boolean {
+    let flags = this.rails.get(seg.index);
+    if (!flags) {
+      flags = new Uint8Array(Math.ceil(seg.count / RAIL_GROUP));
+      for (let g = 0; g < flags.length; g++) {
+        const i = Math.min(g * RAIL_GROUP + RAIL_GROUP / 2, seg.count - 1);
+        flags[g] = this.railNeeded(seg.x[i]!, seg.z[i]!, seg.heading[i]!, seg.y[i]!) ? 1 : 0;
+      }
+      this.rails.set(seg.index, flags);
+    }
+    return flags[Math.floor(piece / RAIL_GROUP)] === 1;
+  }
+}

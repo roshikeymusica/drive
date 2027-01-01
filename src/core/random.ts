@@ -8,3 +8,53 @@ export function hash(seed: number, x: number, z: number, salt = 0): number {
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
+
+/** 글자로 된 시드를 숫자로 바꾼다. */
+export function seedFromText(text: string): number {
+  let h = 0x811c9dc5;
+  for (const ch of text.trim().normalize('NFC')) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193);
+  return h | 0;
+}
+
+/** 부르는 순서대로 값이 나오는 난수. 구간이나 청크 하나 안에서만 쓴다. */
+export function stream(seed: number, a: number, salt: number): () => number {
+  let n = 0;
+  return () => hash(seed, a, n++, salt);
+}
+
+const ease = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+
+/** 부드럽게 이어지는 1차원 잡음 0..1 */
+export function noise1(seed: number, x: number, salt: number): number {
+  const i = Math.floor(x);
+  const a = hash(seed, i, 0, salt);
+  return a + (hash(seed, i + 1, 0, salt) - a) * ease(x - i);
+}
+
+/** 부드럽게 이어지는 2차원 잡음 0..1 */
+export function noise2(seed: number, x: number, z: number, salt: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(z);
+  const u = ease(x - i);
+  const a = hash(seed, i, j, salt);
+  const b = hash(seed, i + 1, j, salt);
+  const c = hash(seed, i, j + 1, salt);
+  const d = hash(seed, i + 1, j + 1, salt);
+  const top = a + (b - a) * u;
+  return top + (c + (d - c) * u - top) * ease(z - j);
+}
+
+/** 크고 작은 잡음을 겹친 것 0..1 */
+export function fbm(seed: number, x: number, z: number, salt: number, octaves: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let total = 0;
+  for (let o = 0; o < octaves; o++) {
+    sum += noise2(seed, x, z, salt + o) * amp;
+    total += amp;
+    amp *= 0.5;
+    x *= 2.03;
+    z *= 2.03;
+  }
+  return sum / total;
+}

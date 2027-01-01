@@ -16,7 +16,7 @@ export class TireFx {
   private readonly skidPos = new Float32Array(SEGMENTS * 12);
   private readonly skidAlpha = new Float32Array(SEGMENTS * 4);
   private nextSegment = 0;
-  /** 바퀴별 직전 자국의 끝 두 점 [x1,z1,x2,z2]. 끊겼으면 null */
+  /** 바퀴별 직전 자국의 끝 두 점 [x1,z1,x2,z2,높이]. 끊겼으면 null */
   private readonly last: (number[] | null)[] = [null, null];
 
   private readonly smoke: THREE.Points;
@@ -86,17 +86,17 @@ export class TireFx {
     this.skid.geometry.getAttribute('position').needsUpdate = true;
   }
 
-  update(c: CarState, px: number, pz: number, handbrake: boolean, dt: number): void {
+  update(c: CarState, px: number, pz: number, handbrake: boolean, dt: number, floor: (x: number, z: number) => number): void {
     const speed = Math.hypot(c.vx, c.vz);
-    const slide = clamp((Math.abs(c.slip) - 0.1) / 0.45, 0, 1) * clamp((speed - 3) / 6, 0, 1);
-    const strength = Math.max(slide, handbrake && speed > 4 ? 0.5 : 0);
+    const slide = clamp((Math.abs(c.slip) - 0.1) / 0.45, 0, 1) * (c.grounded ? clamp((speed - 3) / 6, 0, 1) : 0);
+    const strength = Math.max(slide, handbrake && c.grounded && speed > 4 ? 0.5 : 0);
     const fx = Math.sin(c.heading);
     const fz = Math.cos(c.heading);
     for (let w = 0; w < 2; w++) {
       const side = w === 0 ? TRACK : -TRACK;
       const x = px + fx * REAR + fz * side;
       const z = pz + fz * REAR - fx * side;
-      this.mark(w, x, z, c.vx, c.vz, speed, strength);
+      this.mark(w, x, z, c.vx, c.vz, speed, strength, floor);
     }
     this.puffTimer += dt * slide * 75;
     while (this.puffTimer > 1) {
@@ -104,7 +104,7 @@ export class TireFx {
       const i = this.nextPuff++ % PUFFS;
       const r = (salt: number) => hash(7, this.nextPuff, salt) - 0.5;
       const side = this.nextPuff % 2 ? TRACK : -TRACK;
-      this.puffPos.set([px + fx * REAR + fz * side + r(1) * 0.4, 0.2, pz + fz * REAR - fx * side + r(2) * 0.4], i * 3);
+      this.puffPos.set([px + fx * REAR + fz * side + r(1) * 0.4, c.y + 0.2, pz + fz * REAR - fx * side + r(2) * 0.4], i * 3);
       this.puffVel.set([c.vx * 0.22 + r(3) * 2, 0.7 + r(4) * 0.6, c.vz * 0.22 + r(5) * 2], i * 3);
       this.puffLife[i] = 0.75 + slide * 0.25;
     }
@@ -121,14 +121,14 @@ export class TireFx {
     this.smoke.geometry.getAttribute('life').needsUpdate = true;
   }
 
-  private mark(w: number, x: number, z: number, vx: number, vz: number, speed: number, strength: number): void {
+  private mark(w: number, x: number, z: number, vx: number, vz: number, speed: number, strength: number, floor: (x: number, z: number) => number): void {
     if (strength < 0.05) {
       this.last[w] = null;
       return;
     }
     const nx = (vz / speed) * HALF_WIDTH;
     const nz = (-vx / speed) * HALF_WIDTH;
-    const end = [x + nx, z + nz, x - nx, z - nz];
+    const end = [x + nx, z + nz, x - nx, z - nz, floor(x, z) + 0.025];
     const from = this.last[w];
     if (!from) {
       this.last[w] = end;
@@ -136,8 +136,9 @@ export class TireFx {
     }
     if (Math.hypot(end[0]! - from[0]!, end[1]! - from[1]!) < 0.3) return;
     const i = this.nextSegment++ % SEGMENTS;
-    const y = 0.012;
-    this.skidPos.set([from[0]!, y, from[1]!, from[2]!, y, from[3]!, end[0]!, y, end[1]!, end[2]!, y, end[3]!], i * 12);
+    const y0 = from[4]!;
+    const y1 = end[4]!;
+    this.skidPos.set([from[0]!, y0, from[1]!, from[2]!, y0, from[3]!, end[0]!, y1, end[1]!, end[2]!, y1, end[3]!], i * 12);
     this.skidAlpha.fill(strength * 0.6, i * 4, i * 4 + 4);
     this.last[w] = end;
     this.skid.geometry.getAttribute('position').needsUpdate = true;

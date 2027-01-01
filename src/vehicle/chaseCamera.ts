@@ -5,21 +5,24 @@ import type { CarState } from './physics';
 
 /** 차 뒤를 따라가는 카메라. 속도가 오르면 시야각이 넓어지고 낮은 떨림이 생긴다. */
 export class ChaseCamera {
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 4000);
+  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.3, 6000);
   private yaw = 0;
   private speed01 = 0;
   private pull = 0;
   private bank = 0;
   private time = 0;
+  private grade = 0;
+  private y = 0;
   private readonly look = new THREE.Vector3();
 
   snap(c: CarState): void {
     this.yaw = c.heading;
-    this.speed01 = this.pull = this.bank = 0;
+    this.speed01 = this.pull = this.bank = this.grade = 0;
+    this.y = c.y;
   }
 
-  /** px, pz 는 원점을 뺀 화면용 좌표 */
-  update(c: CarState, px: number, pz: number, t: Tuning, dt: number): void {
+  /** px, pz 는 원점을 뺀 화면용 좌표. floor 는 그 좌표의 땅 높이 */
+  update(c: CarState, px: number, pz: number, t: Tuning, dt: number, floor: (x: number, z: number) => number): void {
     this.time += dt;
     const speed = Math.hypot(c.vx, c.vz);
     this.speed01 += (clamp(speed / t.topSpeed, 0, 1) - this.speed01) * damp(4, dt);
@@ -36,15 +39,21 @@ export class ChaseCamera {
     const height = lerp(t.camHeight, t.camHeight * 0.85, s);
     const sx = Math.sin(this.yaw);
     const sz = Math.cos(this.yaw);
+    const grade = clamp(c.gradX * sx + c.gradZ * sz, -0.5, 0.5);
+    this.grade += (grade - this.grade) * damp(5, dt);
+    this.y += (c.y - this.y) * damp(22, dt);
 
     // 주기가 서로 다른 사인을 섞은 떨림. 빠를수록 커진다
-    const amp = t.shake * (s ** 2.2 * 0.022 + c.driftAmount * 0.006);
+    const amp = t.shake * (s ** 2.2 * 0.022 + c.driftAmount * 0.006 + (c.paved ? 0 : Math.min(speed / 30, 1) * 0.035));
     const T = this.time;
     const shakeX = (Math.sin(T * 31) + Math.sin(T * 47.3 + 1)) * amp * 0.5;
     const shakeY = (Math.sin(T * 37.7 + 2) + Math.sin(T * 59.1)) * amp * 0.5;
 
-    this.camera.position.set(px - sx * dist + sz * shakeX, height + shakeY, pz - sz * dist - sx * shakeX);
-    this.look.set(px + sx * 6, 0.95 + shakeY * 0.5, pz + sz * 6);
+    const cx = px - sx * dist + sz * shakeX;
+    const cz = pz - sz * dist - sx * shakeX;
+    const cy = Math.max(this.y + height - this.grade * dist * 0.85, floor(cx, cz) + 0.7);
+    this.camera.position.set(cx, cy + shakeY, cz);
+    this.look.set(px + sx * 6, this.y + 0.95 + this.grade * 6 + shakeY * 0.5, pz + sz * 6);
     this.camera.lookAt(this.look);
     this.camera.rotateZ(this.bank);
     this.camera.fov = t.fovBase + t.fovSpeedAdd * s ** 1.3;

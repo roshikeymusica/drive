@@ -16,6 +16,14 @@
       <p><kbd>R</kbd> 도로로 복귀</p>
     </div>
     <button id="tune" type="button">조작감 조절 <kbd>`</kbd></button>
+    <form id="seed" autocomplete="off">
+      <label for="seed-input">시드</label>
+      <input id="seed-input" type="text" maxlength="40" spellcheck="false" />
+      <button type="submit">이동</button>
+      <button type="button" id="seed-random">랜덤</button>
+      <button type="button" id="seed-copy">링크 복사</button>
+    </form>
+    <div id="loading">길을 만드는 중 <b>0%</b></div>
     <div id="focus" hidden>화면을 클릭하면 조작할 수 있어요</div>
     <div id="error" hidden></div>
     <script type="module" src="/src/main.ts"></script>

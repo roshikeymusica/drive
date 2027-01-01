@@ -25,12 +25,15 @@ function changed(t: Tuning): Partial<Tuning> {
 
 export class DebugPanel {
   private readonly gui = new GUI({ title: '조작감 조절' });
-  readonly stats = { fps: 0, slip: 0 };
+  readonly stats = { fps: 0, slip: 0, chunks: 0, km: 0 };
 
   constructor(tuning: Tuning) {
     const info = this.gui.addFolder('상태');
     info.add(this.stats, 'fps').name('FPS').listen().disable();
     info.add(this.stats, 'slip').name('미끄럼 각도 (도)').listen().disable();
+
+    info.add(this.stats, 'chunks').name('불러온 청크').listen().disable();
+    info.add(this.stats, 'km').name('출발점에서 (km)').listen().disable();
 
     for (const [title, group] of Object.entries(TUNING_DEFS)) {
       const folder = this.gui.addFolder(title);

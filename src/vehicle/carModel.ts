@@ -11,6 +11,8 @@ import { WHEEL_RADIUS, type CarState } from './physics';
  */
 const WHEELS = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'] as const;
 
+const Y = new THREE.Vector3(0, 1, 0);
+
 export class CarVisual {
   readonly root = new THREE.Group();
   private readonly body: THREE.Object3D;
@@ -18,6 +20,9 @@ export class CarVisual {
   private readonly brakeLights: THREE.MeshStandardMaterial | null;
   private roll = 0;
   private pitch = 0;
+  private readonly up = new THREE.Vector3(0, 1, 0);
+  private readonly normal = new THREE.Vector3();
+  private readonly yaw = new THREE.Quaternion();
 
   constructor(model: THREE.Object3D) {
     const need = (name: string) => {
@@ -37,7 +42,10 @@ export class CarVisual {
   }
 
   update(c: CarState, braking: boolean, t: Tuning, dt: number): void {
-    this.root.rotation.y = c.heading;
+    // 땅 기울기에 맞춰 눕힌 다음 차 방향으로 돌린다
+    if (c.grounded) this.normal.set(-c.gradX, 1, -c.gradZ).normalize();
+    this.up.lerp(this.normal, damp(c.grounded ? 16 : 1, dt)).normalize();
+    this.root.quaternion.setFromUnitVectors(Y, this.up).multiply(this.yaw.setFromAxisAngle(Y, c.heading));
     const k = damp(7, dt);
     this.roll += (clamp(c.accelLeft / 30, -1, 1) * t.bodyRoll - this.roll) * k;
     this.pitch += (clamp(-c.accelForward / 30, -1, 1) * t.bodyPitch - this.pitch) * k;

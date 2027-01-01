@@ -8,7 +8,10 @@ import { DebugPanel, loadTuning } from './ui/debugPanel';
 import { CarVisual, createPlaceholderCar } from './vehicle/carModel';
 import { ChaseCamera } from './vehicle/chaseCamera';
 import { createCar, interpolateCar, stepCar, type CarInput } from './vehicle/physics';
-import { FlatWorld } from './world/flatWorld';
+import { SeedBar, randomSeed, seedFromUrl } from './ui/seedBar';
+import { seedFromText } from './core/random';
+import { CoastWorld } from './world/coastWorld';
+import { WorldGround } from './world/worldGround';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
@@ -23,14 +26,16 @@ function start(): void {
   const input = new Input();
   const clock = new FixedStep();
   const origin = new RenderOrigin();
-  const world = new FlatWorld(renderer);
+  const firstSeed = seedFromUrl() ?? randomSeed();
+  const world = new CoastWorld(renderer, seedFromText(firstSeed));
+  let ground = new WorldGround(seedFromText(firstSeed));
   const visual = new CarVisual(createPlaceholderCar());
   const chase = new ChaseCamera();
   const tires = new TireFx();
   world.scene.add(visual.root, tires.group);
 
   // 물리 상태 둘(직전, 현재)과 그 사이를 이은 화면용 하나
-  let car = createCar(-2.8, 0, 0);
+  let car = createCar();
   let before = { ...car };
   const shown = { ...car };
 
@@ -44,13 +49,29 @@ function start(): void {
   addEventListener('resize', resize);
   resize();
 
-  input.onReset = () => {
-    const p = world.recover(car.z, car.heading);
-    car = createCar(p.x, p.z, p.heading);
+  /** 그 근처 도로 위에 차를 세운다 */
+  const putOnRoad = (x: number, z: number, heading: number) => {
+    const p = ground.recover(x, z, heading);
+    car = { ...createCar(p.x, p.z, p.heading), y: p.y };
     before = { ...car };
     chase.snap(car);
     tires.breakTrail();
   };
+  input.onReset = () => putOnRoad(car.x, car.z, car.heading);
+
+  // 시드가 바뀌면 새 길의 출발점에서 다시 시작한다
+  const loading = $('#loading');
+  const loadingText = $('#loading b');
+  let waiting = true;
+  const seedBar = new SeedBar((text) => {
+    const seed = seedFromText(text);
+    world.chunks.setSeed(seed);
+    ground = new WorldGround(seed);
+    putOnRoad(ground.terrain.road.xAt(30), 30, 0);
+    waiting = true;
+    loading.classList.remove('off');
+  });
+  seedBar.set(firstSeed);
   input.onTogglePanel = () => panel.toggle();
   const tuneButton = $<HTMLButtonElement>('#tune');
   tuneButton.addEventListener('click', () => {
@@ -77,22 +98,35 @@ function start(): void {
   const frame = (now: number) => {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
-    const keys: CarInput = input.read();
+    const keys: CarInput = waiting ? { throttle: 0, brake: 0, steer: 0, handbrake: false } : input.read();
     const alpha = clock.advance(dt, (step) => {
       Object.assign(before, car);
-      stepCar(car, keys, tuning, step);
+      stepCar(car, keys, tuning, step, ground);
     });
+    if (car.y < -1.2) putOnRoad(car.x, car.z, car.heading); // 바다에 빠지면 길로
     interpolateCar(shown, before, car, alpha);
 
-    origin.update(shown.x, shown.z, (dx, dz) => tires.shift(dx, dz));
+    origin.update(shown.x, shown.z, (dx, dz) => {
+      tires.shift(dx, dz);
+      world.setOrigin(origin.x, origin.z);
+    });
+    const floor = (x: number, z: number) => ground.height(x + origin.x, z + origin.z);
     const px = shown.x - origin.x;
     const pz = shown.z - origin.z;
-    visual.root.position.set(px, 0, pz);
+    visual.root.position.set(px, shown.y, pz);
     visual.update(shown, keys.brake > 0 || keys.handbrake, tuning, dt);
-    chase.update(shown, px, pz, tuning, dt);
+    chase.update(shown, px, pz, tuning, dt, floor);
     tires.setViewport(renderer.domElement.height, chase.camera.fov);
-    tires.update(shown, px, pz, keys.handbrake, dt);
-    world.update(shown.x, shown.z, origin.x, origin.z, chase.camera);
+    tires.update(shown, px, pz, keys.handbrake, dt, floor);
+    world.update(shown.x, shown.z, px, shown.y, pz, chase.camera);
+    if (waiting) {
+      const p = world.chunks.progress(shown.x, shown.z, 700);
+      loadingText.textContent = `${Math.round(p * 100)}%`;
+      if (p === 1) {
+        waiting = false;
+        loading.classList.add('off');
+      }
+    }
     renderer.render(world.scene, chase.camera);
 
     const speed = Math.hypot(shown.vx, shown.vz);
@@ -103,6 +137,8 @@ function start(): void {
     if ((statTimer += dt) > 0.25) {
       statTimer = 0;
       panel.stats.fps = Math.round(fps);
+      panel.stats.chunks = world.chunks.stats.loaded;
+      panel.stats.km = Math.round(shown.z / 100) / 10;
       panel.stats.slip = Math.round(shown.slip / DEG);
     }
   };
@@ -110,7 +146,7 @@ function start(): void {
 
   if (import.meta.env.DEV) {
     // 자동 확인용. 배포판에는 들어가지 않는다
-    Object.assign(window, { __drive: { get car() { return car; }, set: (v: object) => { Object.assign(car, v); before = { ...car }; }, renderer, origin } });
+    Object.assign(window, { __drive: { get car() { return car; }, set: (v: object) => { Object.assign(car, v); before = { ...car }; }, renderer, origin, world, putOnRoad, get ground() { return ground; }, get waiting() { return waiting; } } });
   }
 }
 

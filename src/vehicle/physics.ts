@@ -1,5 +1,5 @@
 import type { Tuning } from '../config/tuning';
-import { DEG, approach, clamp, damp, lerp } from '../core/math';
+import { DEG, approach, clamp, damp, lerp, wrapAngle } from '../core/math';
 
 /**
  * 아케이드식 자동차 물리. 화면과 무관한 순수 계산이라 자동 테스트가 가능하다.
@@ -18,8 +18,24 @@ export interface CarInput {
   handbrake: boolean;
 }
 
+/** 차가 딛는 땅. 좌표는 원점을 빼지 않은 게임 좌표 */
+export interface Ground {
+  height(x: number, z: number): number;
+  paved(x: number, z: number): boolean;
+  /** 가드레일에 파고들었으면 밀어낼 방향(단위 벡터)과 깊이 */
+  rail(x: number, z: number): { nx: number; nz: number; depth: number } | null;
+}
+export const FLAT: Ground = { height: () => 0, paved: () => true, rail: () => null };
+
 export interface CarState {
   x: number;
+  y: number;
+  vy: number;
+  grounded: boolean;
+  paved: boolean;
+  /** 땅 기울기: x, z 로 1m 갈 때 높이 변화 */
+  gradX: number;
+  gradZ: number;
   z: number;
   vx: number;
   vz: number;
@@ -48,13 +64,15 @@ export const WHEEL_RADIUS = 0.34;
 export function createCar(x = 0, z = 0, heading = 0): CarState {
   return {
     x, z, heading,
+    y: 0, vy: 0, grounded: true, paved: true, gradX: 0, gradZ: 0,
     vx: 0, vz: 0, yawRate: 0, steer: 0,
     drifting: false, driftTime: 0, driftAmount: 0, slip: 0,
     forwardSpeed: 0, accelForward: 0, accelLeft: 0, wheelSpin: 0,
   };
 }
 
-export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number): void {
+export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number, ground: Ground = FLAT): void {
+  const grip = !c.grounded ? 0 : c.paved ? 1 : t.offroadGrip;
   const oldVx = c.vx;
   const oldVz = c.vz;
   let fx = Math.sin(c.heading);
@@ -91,6 +109,7 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number): vo
   let az = 0;
   const pushForward = (a: number) => {
     const k = speed > 1 ? drift * 0.8 : 0;
+    if (!c.grounded) return;
     ax += a * lerp(fx, c.vx / (speed || 1), k);
     az += a * lerp(fz, c.vz / (speed || 1), k);
   };
@@ -106,6 +125,15 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number): vo
   if (input.throttle === 0) drag += t.coastDrag * (0.25 + 0.75 * speed01) * (input.brake > 0 ? 0 : 1);
   if (input.handbrake) drag += t.handbrakeDrag;
   drag += t.driftDrag * drift * Math.abs(Math.sin(c.slip));
+
+  if (!c.paved) drag += t.offroadDrag * clamp(speed / 20, 0, 1);
+  if (!c.grounded) drag = 0;
+  else {
+    // 비탈에서 미끄러지는 힘. 포장도로에서는 반만 걸어 세워 둔 차가 흐르지 않게 한다
+    const pull = (t.gravity * (c.paved ? 0.5 : 1)) / (1 + c.gradX ** 2 + c.gradZ ** 2);
+    ax -= c.gradX * pull;
+    az -= c.gradZ * pull;
+  }
 
   c.vx += ax * dt;
   c.vz += az * dt;
@@ -128,7 +156,7 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number): vo
     ((Math.sin(slip) / Math.sin(maxSlip)) * t.driftTurn) / safeSpeed,
     -t.maxYawRate, t.maxYawRate,
   );
-  const pathTurn = lerp(gripTurn, driftTurn, drift);
+  const pathTurn = lerp(gripTurn, driftTurn, drift) * grip;
   const a = clamp(pathTurn * dt, -Math.abs(slip), Math.abs(slip)); // 지나쳐서 떨리지 않게
   const sin = Math.sin(a);
   const cos = Math.cos(a);
@@ -136,22 +164,24 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number): vo
 
   // 5) 차체 회전
   const bicycle = (Math.abs(forward) / WHEELBASE) * Math.tan(t.steerLowAngle * DEG);
-  const gripYaw = c.steer * sign * Math.min(bicycle, t.corneringGrip / safeSpeed, t.maxYawRate);
+  const gripYaw = c.steer * sign * Math.min(bicycle, (t.corneringGrip * grip) / safeSpeed, t.maxYawRate);
   const powered = input.handbrake ? 1 : lerp(t.driftCoastAngle, 1, input.throttle);
   const targetSlip = c.steer * maxSlip * powered;
   const driftYaw = clamp(pathTurn + (targetSlip - slip) * t.driftSpring, -t.maxYawRate * 2, t.maxYawRate * 2);
   const response = lerp(t.yawResponse, Math.max(t.yawResponse, t.driftSpring * 4), drift);
-  c.yawRate += (lerp(gripYaw, driftYaw, drift) - c.yawRate) * damp(response, dt);
+  if (c.grounded) c.yawRate += (lerp(gripYaw, driftYaw, drift) - c.yawRate) * damp(response, dt);
   c.heading += c.yawRate * dt;
 
   c.x += c.vx * dt;
   c.z += c.vz * dt;
+  touchGround(c, t, dt, ground);
 
   // 6) 다른 곳에서 쓰는 값 정리
   fx = Math.sin(c.heading);
   fz = Math.cos(c.heading);
   c.forwardSpeed = c.vx * fx + c.vz * fz;
   const leftSpeed = c.vx * fz - c.vz * fx;
+  speed = Math.hypot(c.vx, c.vz);
   c.slip = speed > 0.5 ? Math.atan2(-leftSpeed * sign, Math.abs(c.forwardSpeed)) : 0;
   const dvx = (c.vx - oldVx) / dt;
   const dvz = (c.vz - oldVz) / dt;
@@ -160,10 +190,62 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number): vo
   c.wheelSpin += (c.forwardSpeed / WHEEL_RADIUS) * dt;
 }
 
+/** 가드레일, 높낮이, 절벽 처리 */
+function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
+  const rail = ground.rail(c.x, c.z);
+  if (rail) {
+    const into = -(c.vx * rail.nx + c.vz * rail.nz);
+    if (into > 0) {
+      c.x += rail.nx * rail.depth;
+      c.z += rail.nz * rail.depth;
+      // 박히지 않고 레일을 따라 미끄러진다
+      c.vx += rail.nx * into * 1.15;
+      c.vz += rail.nz * into * 1.15;
+      const speed = Math.hypot(c.vx, c.vz);
+      const keep = speed > 0 ? Math.max(0, speed - into * t.railScrub - 6 * dt) / speed : 0;
+      c.vx *= keep;
+      c.vz *= keep;
+      // 차 머리도 레일 방향으로 슬쩍 돌려준다
+      const along = Math.atan2(c.vx, c.vz);
+      if (c.forwardSpeed > 3) c.heading += wrapAngle(along - c.heading) * damp(5, dt);
+    }
+  }
+
+  const before = c.y;
+  const h = ground.height(c.x, c.z);
+  c.vy -= t.gravity * dt;
+  c.y += c.vy * dt;
+  // 땅에 닿았거나, 달리던 중 살짝 뜬 정도면 땅에 붙인다
+  if (c.y <= h || (c.grounded && c.y - h < 0.06)) {
+    c.y = h;
+    c.vy = clamp((h - before) / dt, -40, 12);
+    c.grounded = true;
+  } else {
+    c.grounded = false;
+  }
+  const e = 1.1;
+  c.gradX = (ground.height(c.x + e, c.z) - ground.height(c.x - e, c.z)) / (2 * e);
+  c.gradZ = (ground.height(c.x, c.z + e) - ground.height(c.x, c.z - e)) / (2 * e);
+  c.paved = ground.paved(c.x, c.z);
+
+  // 너무 가파른 곳은 벽처럼 막는다
+  const grade = Math.hypot(c.gradX, c.gradZ);
+  if (c.grounded && grade > 0.85) {
+    const ux = c.gradX / grade;
+    const uz = c.gradZ / grade;
+    const climb = c.vx * ux + c.vz * uz;
+    if (climb > 0) {
+      const cut = climb * damp(14 * (grade - 0.7), dt);
+      c.vx -= ux * cut;
+      c.vz -= uz * cut;
+    }
+  }
+}
+
 /** 직전 상태와 현재 상태 사이를 이어 그려서 어떤 주사율에서도 매끄럽게 보이게 한다. */
 export function interpolateCar(out: CarState, a: CarState, b: CarState, k: number): void {
   Object.assign(out, b);
-  for (const key of ['x', 'z', 'vx', 'vz', 'heading', 'steer', 'slip', 'driftAmount', 'wheelSpin', 'accelForward', 'accelLeft'] as const) {
+  for (const key of ['x', 'y', 'z', 'gradX', 'gradZ', 'vx', 'vz', 'heading', 'steer', 'slip', 'driftAmount', 'wheelSpin', 'accelForward', 'accelLeft'] as const) {
     out[key] = lerp(a[key], b[key], k);
   }
 }

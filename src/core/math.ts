@@ -7,3 +7,7 @@ export const wrapAngle = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.P
 export const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 export const approach = (v: number, target: number, maxStep: number) =>
   v + clamp(target - v, -maxStep, maxStep);
+export const smoothstep = (lo: number, hi: number, v: number) => {
+  const t = clamp((v - lo) / (hi - lo), 0, 1);
+  return t * t * (3 - 2 * t);
+};
