@@ -156,8 +156,20 @@ function start(): void {
   });
   input.onReset = recover;
   input.onTogglePanel = togglePanel;
-  input.onMenu = () => { if (play.drive) menu.toggle(); };
-  input.onPick = (step) => play.pick?.(step);
+  input.onMenu = (pad) => {
+    if (!play.drive) return false;
+    menu.toggle(pad);
+    return true;
+  };
+  input.onPick = (step) => {
+    if (menu.isOpen) {
+      menu.pick(step);
+      return true;
+    }
+    if (play.drive || !play.pick) return false;
+    if (step === -1 || step === 1 || step === 'ok') play.pick(step);
+    return true;
+  };
   $('#view').addEventListener('pointerdown', () => {
     (document.activeElement as HTMLElement | null)?.blur();
     window.focus();

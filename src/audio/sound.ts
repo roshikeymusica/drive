@@ -161,12 +161,12 @@ export class Sound {
       this.tone(t, 620, 600, k * 0.25, 0.5);
     } else if (shot === 'starter') {
       // 시동 모터가 도는 소리, 끝에 엔진이 붙는 소리
-      for (let i = 0; i < 9; i++) {
-        this.hit(t + 0.1 + i * 0.125, 'bandpass', 520 + (i % 2) * 90, 2.5, k * 0.5, 0.09);
-        this.tone(t + 0.1 + i * 0.125, 105, 78, k * 0.3, 0.09);
+      for (let i = 0; i < 6; i++) {
+        this.hit(t + 0.06 + i * 0.125, 'bandpass', 520 + (i % 2) * 90, 2.5, k * 0.5, 0.09);
+        this.tone(t + 0.06 + i * 0.125, 105, 78, k * 0.3, 0.09);
       }
-      this.tone(t + 1.3, 60, 150, k * 0.6, 0.3);
-      this.hit(t + 1.3, 'lowpass', 600, 0.7, k * 0.5, 0.3);
+      this.tone(t + 0.85, 60, 150, k * 0.6, 0.3);
+      this.hit(t + 0.85, 'lowpass', 600, 0.7, k * 0.5, 0.3);
     } else {
       this.hit(t, 'lowpass', 1500, 0.4, k * 1.1, 0.9);
       this.hit(t + 0.1, 'bandpass', 3200, 0.5, k * 0.3, 1.1);

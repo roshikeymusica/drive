@@ -8,17 +8,27 @@ const DRIVE_KEYS = new Set([
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.matches('input[type=text], input[type=number], textarea') || t.isContentEditable);
 
+/** 게임패드로 고르기: 위(-1), 아래(1), 왼쪽, 오른쪽, 결정(A), 뒤로(B) */
+export type PadStep = -1 | 1 | 'left' | 'right' | 'ok' | 'back';
+// 방향을 누르고 있으면 잠시 뒤부터 이어서 움직인다 (ms)
+const REPEAT_AFTER = 420;
+const REPEAT_EVERY = 110;
+
 /** 키보드와 게임패드를 하나의 운전 입력으로 합친다. */
 export class Input {
   private readonly keys = new Set<string>();
   private padReset = false;
   private padMenu = false;
-  private padPick: -1 | 1 | 'ok' | null = null;
+  private padPick: PadStep | null = null;
+  private repeatAt = 0;
+  /** 버튼을 고르느라 누른 A 는 뗄 때까지 드리프트로 치지 않는다 */
+  private padUsed = false;
   /** 메뉴가 열려 있으면 운전 키를 받지 않는다 */
   enabled = true;
-  onMenu: () => void = () => {};
-  /** 게임패드로 버튼 고르기: 위, 아래, 결정 */
-  onPick: (step: -1 | 1 | 'ok') => void = () => {};
+  /** pad 는 게임패드로 눌렀는지. 메뉴를 열거나 닫았으면 true */
+  onMenu: (pad: boolean) => boolean = () => false;
+  /** 게임패드로 버튼 고르기. 고르는 화면이 떠 있었으면 true */
+  onPick: (step: PadStep) => boolean = () => false;
   onReset: () => void = () => {};
   onTogglePanel: () => void = () => {};
 
@@ -34,7 +44,7 @@ export class Input {
       if (e.code === 'Escape') {
         e.preventDefault(); // 지금 여는 메뉴가 같은 키에 바로 닫히지 않게
         this.keys.clear();
-        this.onMenu();
+        this.onMenu(false);
       }
       if (e.code === 'KeyR') this.onReset();
       if (e.code === 'Backquote') this.onTogglePanel();
@@ -56,22 +66,26 @@ export class Input {
     const pad = this.gamepad();
     if (pad) {
       const menu = !!pad.buttons[9]?.pressed; // Start
-      if (menu && !this.padMenu) this.onMenu();
+      // 메뉴가 없는 화면에서는 Start 도 결정 버튼이다
+      if (menu && !this.padMenu && !this.onMenu(true)) this.onPick('ok');
       this.padMenu = menu;
       throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0); // RT
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0); // LT
-      handbrake ||= !!(pad.buttons[0]?.pressed || pad.buttons[5]?.pressed); // A, RB
+      handbrake ||= !!((pad.buttons[0]?.pressed && !this.padUsed) || pad.buttons[5]?.pressed); // A, RB
       const raw = pad.axes[0] ?? 0;
       const mag = clamp((Math.abs(raw) - 0.12) / 0.83, 0, 1);
       if (steer === 0) steer = -Math.sign(raw) * mag ** 1.4;
       const reset = !!pad.buttons[3]?.pressed; // Y
       if (reset && !this.padReset && this.enabled) this.onReset();
       this.padReset = reset;
-      const tilt = pad.axes[1] ?? 0;
-      const pick = pad.buttons[0]?.pressed || menu ? 'ok'
-        : pad.buttons[12]?.pressed || tilt < -0.6 ? -1
-        : pad.buttons[13]?.pressed || tilt > 0.6 ? 1 : null;
-      if (pick && pick !== this.padPick) this.onPick(pick);
+      if (!pad.buttons[0]?.pressed) this.padUsed = false;
+      const pick = padStep(pad);
+      const now = performance.now();
+      const fresh = pick !== this.padPick;
+      if (pick && (fresh || (pick !== 'ok' && pick !== 'back' && now > this.repeatAt))) {
+        this.repeatAt = now + (fresh ? REPEAT_AFTER : REPEAT_EVERY);
+        if (this.onPick(pick) && pick === 'ok') this.padUsed = true;
+      }
       this.padPick = pick;
     }
     return { throttle, brake, steer, handbrake };
@@ -85,4 +99,19 @@ export class Input {
       return null; // 게임패드를 막아 둔 페이지 안에서 열린 경우
     }
   }
+}
+
+function padStep(pad: Gamepad): PadStep | null {
+  const on = (i: number) => !!pad.buttons[i]?.pressed;
+  if (on(0)) return 'ok';
+  if (on(1)) return 'back';
+  if (on(12)) return -1;
+  if (on(13)) return 1;
+  if (on(14)) return 'left';
+  if (on(15)) return 'right';
+  const x = pad.axes[0] ?? 0;
+  const y = pad.axes[1] ?? 0;
+  if (Math.max(Math.abs(x), Math.abs(y)) < 0.6) return null;
+  if (Math.abs(y) >= Math.abs(x)) return y < 0 ? -1 : 1;
+  return x < 0 ? 'left' : 'right';
 }

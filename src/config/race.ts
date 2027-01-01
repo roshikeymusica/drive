@@ -10,5 +10,5 @@ export const RACE = {
   gap: 9,
   countdown: 3,
   /** 도로로 복귀한 뒤 시동이 꺼져 있는 시간 */
-  stall: 1.5,
+  stall: 1,
 } as const;

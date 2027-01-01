@@ -75,7 +75,7 @@ export class Race {
 
   constructor(readonly course: Course) {
     this.me = new Racer(course);
-    this.racers = [this.me]; // AI 는 4단계에서 더한다
+    this.racers = [this.me]; // AI 는 5단계에서 더한다
   }
 
   /** 내 출발 자리: 맨 뒷줄 가운데 */

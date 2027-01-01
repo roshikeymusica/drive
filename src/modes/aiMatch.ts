@@ -18,7 +18,7 @@ interface Handlers {
   onSound: (shot: Shot) => void;
 }
 
-/** 준비 화면 → 카운트다운 → 레이스 → 결과. AI 는 4단계에서 더한다 */
+/** 준비 화면 → 카운트다운 → 레이스 → 결과. AI 는 5단계에서 더한다 */
 export class AiMatch implements Play {
   readonly id = 'ai';
   readonly match = true;

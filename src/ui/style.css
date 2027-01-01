@@ -14,6 +14,7 @@ kbd { display: inline-block; min-width: 24px; margin-right: 4px; padding: 1px 7p
 button { padding: 7px 12px; border: 0; border-radius: 8px; background: #0005; color: inherit; font: inherit; cursor: pointer; }
 button:hover { background: #0008; }
 :focus-visible { outline: 2px solid #ffc48a; outline-offset: 1px; }
+#menu.pad :focus { outline: 3px solid #ffc48a; outline-offset: 2px; }
 #menu-open { left: 24px; top: 20px; transition: opacity 0.8s; }
 #menu-open.off:not(:hover) { opacity: 0; }
 #fade { position: fixed; inset: 0; background: #06121a; opacity: 0; pointer-events: none; }

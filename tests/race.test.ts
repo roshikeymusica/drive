@@ -127,7 +127,7 @@ describe('레이스 흐름', () => {
     expect(r.control(keys, car).throttle).toBe(1);
   });
 
-  it('복귀하면 1.5초 멈추고, 다시 눌러도 늘거나 줄지 않고, 앞으로 가지 않는다', () => {
+  it('복귀하면 1초 멈추고, 다시 눌러도 늘거나 줄지 않고, 앞으로 가지 않는다', () => {
     for (const seed of SEEDS) {
       const c = course(seed);
       for (let s = -20; s < c.length; s += 333) for (const d of [-11, 0, 11]) {
@@ -137,7 +137,7 @@ describe('레이스 흐름', () => {
         const p = me.respawn()!;
         expect(c.at(p.x, p.z)).toBeLessThan(me.dist);
         expect(c.at(p.x, p.z)).toBeGreaterThan(me.dist - 3);
-        me.step(1, 1, p);
+        me.step(0.5, 1, p);
         expect(me.respawn()).toBeNull();
         expect(me.stall).toBeCloseTo(0.5);
         me.step(0.5, 1.5, p);

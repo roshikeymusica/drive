@@ -1,4 +1,6 @@
+import type { PadStep } from '../core/input';
 import { QUALITY, type QualityName } from '../render/quality';
+import { PadFocus } from './padFocus';
 import { presetToggles, saveSettings, type Settings } from './settings';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -15,6 +17,7 @@ interface Handlers {
 /** Esc 메뉴. 열려 있는 동안 차는 멈춰 있고 바다와 풀만 움직인다. */
 export class Menu {
   private readonly dialog = $<HTMLDialogElement>('#menu');
+  private readonly focus = new PadFocus(this.dialog);
 
   constructor(private readonly settings: Settings, private readonly on: Handlers) {
     const close = () => this.dialog.close();
@@ -77,16 +80,25 @@ export class Menu {
     return this.dialog.open;
   }
 
-  open(): void {
-    if (!this.dialog.open) this.dialog.showModal();
+  /** pad 면 게임패드로 연 것이라 지금 고른 버튼을 눈에 띄게 한다 */
+  open(pad = false): void {
+    if (this.dialog.open) return;
+    this.dialog.classList.remove('pad');
+    this.dialog.showModal();
+    if (pad) this.focus.open($('#menu-resume'));
+  }
+
+  pick(step: PadStep): void {
+    if (step === 'back') this.close();
+    else this.focus.step(step);
   }
 
   close(): void {
     this.dialog.close();
   }
 
-  toggle(): void {
+  toggle(pad = false): void {
     if (this.dialog.open) this.close();
-    else this.open();
+    else this.open(pad);
   }
 }
