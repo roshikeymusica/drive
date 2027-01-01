@@ -6,7 +6,7 @@ import type { Seen } from './driver';
 const STEP = 4;
 const BEFORE = 120; // 출발선 뒤로 미리 재 두는 거리
 /** 결승선을 지나고도 더 달릴 수 있는 거리 */
-export const RUN_OFF = 2500;
+const RUN_OFF = 2500;
 /** 이보다 급하게 굽은 곳이 있으면 급커브로 친다 (1/반지름 m) */
 const SHARP = 1 / 260;
 /** 급커브의 들머리와 끝으로 치는 곳 */

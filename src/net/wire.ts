@@ -87,7 +87,7 @@ const FLOATS = [
 ] as const;
 const KEYS = [['throttle', 0, 1], ['brake', 0, 1], ['steer', -1, 1]] as const;
 const HEAD = 24;
-export const SNAPSHOT_SIZE = HEAD + (FLOATS.length + KEYS.length) * 4;
+const SNAPSHOT_SIZE = HEAD + (FLOATS.length + KEYS.length) * 4;
 
 export function packSnapshot(s: Snapshot): ArrayBuffer {
   const v = new DataView(new ArrayBuffer(SNAPSHOT_SIZE));

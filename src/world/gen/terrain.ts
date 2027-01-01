@@ -7,7 +7,7 @@ import { FLAT_HALF, LOT_EDGE } from './width';
 const BLEND = 26; // 평평하게 깎은 곳 바깥에서 원래 지형으로 돌아가는 폭
 /** 언덕 쪽 절벽은 여기서부터 선다 */
 const CLIFF_FROM = FLAT_HALF + 5;
-export const SEA_FLOOR = -24;
+const SEA_FLOOR = -24;
 /** 길에서 바다 쪽으로 이보다 멀면 물속뿐이다 */
 export const SEA_LIMIT = 760;
 

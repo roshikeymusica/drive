@@ -20,7 +20,7 @@ const START_STRAIGHT = 120;
 
 const RAD = Math.PI / 180;
 
-export type SectionKind = 'straight' | 'gentle' | 'medium' | 's' | 'drift';
+type SectionKind = 'straight' | 'gentle' | 'medium' | 's' | 'drift';
 
 /** 서서히 굽었다가 서서히 풀리는 한 번의 커브 (각도가 0이면 직선) */
 interface Piece {

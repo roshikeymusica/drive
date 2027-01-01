@@ -4,7 +4,7 @@
  */
 export const LANE_WIDTH = 3.5;
 /** 한쪽 차로 수 */
-export const LANES = 3;
+const LANES = 3;
 /** 바깥쪽 흰 선 */
 export const EDGE_LINE = LANE_WIDTH * LANES;
 /** 가운데 차로의 한가운데. 출발하거나 복귀할 때 여기에 놓는다 */

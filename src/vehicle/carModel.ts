@@ -75,11 +75,6 @@ export class CarVisual {
     this.parts = this.attach(model);
   }
 
-  /** 지금 쓰는 모델. 상대 차가 재질을 같이 쓴다 */
-  get source(): THREE.Object3D {
-    return this.model;
-  }
-
   /** 기울어지는 차체. 배기구에 붙는 효과가 따라간다 */
   get body(): THREE.Object3D {
     return this.parts.body;

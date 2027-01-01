@@ -12,7 +12,7 @@ export const CLIFFS = ['cliff_a', 'cliff_b', 'cliff_c'] as const;
 export type TreeKind = (typeof TREES)[number];
 export type RockKind = (typeof ROCKS)[number];
 export type CliffKind = (typeof CLIFFS)[number];
-export type PlantKind = TreeKind | RockKind | (typeof BUSHES)[number];
+type PlantKind = TreeKind | RockKind | (typeof BUSHES)[number];
 
 export const isTree = (kind: string): kind is TreeKind => (TREES as readonly string[]).includes(kind);
 export const isRock = (kind: string): kind is RockKind => (ROCKS as readonly string[]).includes(kind);

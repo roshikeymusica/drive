@@ -66,7 +66,7 @@ export const TUNING_DEFS = {
 
 type Groups = typeof TUNING_DEFS;
 type KeyOf<G> = G extends unknown ? keyof G : never;
-export type TuningKey = KeyOf<Groups[keyof Groups]>;
+type TuningKey = KeyOf<Groups[keyof Groups]>;
 export type Tuning = Record<TuningKey, number>;
 
 export function defaultTuning(): Tuning {

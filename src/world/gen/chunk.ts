@@ -30,7 +30,7 @@ export interface Instances {
   /** 부서질 수 있는 것의 청크 안 번호(나무는 칸 번호, 길가 시설은 roadside 의 code). 나머지는 빈 배열 */
   cells: Uint16Array;
 }
-export interface RoadStrip {
+interface RoadStrip {
   positions: Float32Array;
   normals: Float32Array;
   lane: Float32Array; // (좌우 거리, 차선 무늬 거리)

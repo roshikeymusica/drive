@@ -9,7 +9,7 @@ import type { Broken } from './obstacles';
 import type { PropModel } from './props';
 import { Scatter } from './scatter';
 
-export const VIEW = 1900; // 이 거리까지 만든다
+const VIEW = 1900; // 이 거리까지 만든다
 const LOD_RANGE = [380, 820, 1350] as const;
 const CLOSE = 230; // 세밀한 모형은 이 안의 청크에만 쓴다 (청크 중심까지의 거리라 차에서 50m 안쪽은 늘 세밀하다)
 const MARGIN = 45; // 경계에서 왔다 갔다 할 때 다시 만들지 않도록 두는 여유

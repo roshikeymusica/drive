@@ -37,7 +37,7 @@ export interface Ground {
   /** 가드레일, 난간, 터널 벽에 파고들었으면 밀어낼 방향(단위 벡터)과 깊이 */
   rail(x: number, z: number, y?: number): RailHit | null;
 }
-export const FLAT: Ground = { height: () => 0, paved: () => true, rail: () => null };
+const FLAT: Ground = { height: () => 0, paved: () => true, rail: () => null };
 
 export interface CarState {
   x: number;
