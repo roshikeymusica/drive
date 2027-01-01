@@ -3,6 +3,7 @@ import { seedFromText } from '../src/core/random';
 import { CHUNK, LOD_CELLS, generateChunk } from '../src/world/gen/chunk';
 import { ROAD_HALF, Road, bankOf } from '../src/world/gen/road';
 import { GRASS_STRIDE, generateGrass } from '../src/world/gen/grass';
+import { BUSHES, CLIFFS, CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, cliffPoint, plantAt } from '../src/world/gen/plants';
 import { Terrain } from '../src/world/gen/terrain';
 import { FIXTURES, fixturesAt, polePair, type Fixture } from '../src/world/gen/roadside';
 import { Broken, Obstacles } from '../src/world/obstacles';
@@ -241,4 +242,46 @@ it('전깃줄은 늘 전봇대에서 전봇대로 이어진다', () => {
     }
   }
   expect(wires).toBeGreaterThan(50);
+});
+
+describe('나무, 바위, 절벽', () => {
+  it('길을 막지 않고, 떠 있거나 파묻히지 않고, 종류가 고루 나온다', () => {
+    const seen = new Set<string>();
+    for (const seed of SEEDS) {
+      const t = new Terrain(seed);
+      for (let z = 0; z < 6000; z += 8) {
+        const x0 = t.road.xAt(z);
+        for (let d = -80; d <= 80; d += 8) {
+          const p = plantAt(t, Math.floor((x0 + d) / PLANT_CELL_SIZE), Math.floor(z / PLANT_CELL_SIZE));
+          if (!p) continue;
+          seen.add(p.kind);
+          expect(t.road.nearest(p.x, p.z, 12)).toBeNull();
+          const gap = p.y - t.height(p.x, p.z);
+          expect(gap).toBeLessThanOrEqual(0);
+          expect(gap).toBeGreaterThan(-1.4);
+        }
+      }
+      for (let gz = 0; gz < 500; gz++) {
+        const gx0 = Math.floor(t.road.xAt(gz * CLIFF_CELL) / CLIFF_CELL);
+        for (let gx = gx0 - 6; gx <= gx0 + 6; gx++) {
+          const c = cliffAt(t, gx, gz);
+          if (!c) continue;
+          seen.add(c.kind);
+          const { half, high, out, rim } = CLIFF_SHAPE[c.kind];
+          // 속이 빈 뒤쪽은 모두 땅속에 있고, 앞면은 드러나 있다
+          for (const p of rim) {
+            const [x, y, z] = cliffPoint(c, p);
+            expect(y).toBeLessThan(t.height(x, z));
+          }
+          const [fx, fy, fz] = cliffPoint(c, [0, high * 0.45, out * 0.6]);
+          expect(fy).toBeGreaterThan(t.height(fx, fz));
+          for (const px of [-half, 0, half]) {
+            const [x, , z] = cliffPoint(c, [px, 0, out]);
+            expect(t.road.nearest(x, z, 10)).toBeNull();
+          }
+        }
+      }
+    }
+    for (const kind of [...TREES, ...BUSHES, ...ROCKS, ...CLIFFS]) expect(seen, kind).toContain(kind);
+  });
 });

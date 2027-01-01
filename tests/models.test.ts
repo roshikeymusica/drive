@@ -2,6 +2,8 @@ import { NodeIO, type Node } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { expect, it } from 'vitest';
+import { BUSHES, CLIFFS, CLIFF_SHAPE, ROCKS, TREES } from '../src/world/gen/plants';
+import { BOARDS } from '../src/world/boards';
 import { WHEEL_RADIUS } from '../src/vehicle/physics';
 
 const read = async (name: string) => {
@@ -92,5 +94,49 @@ it('도로 시설: 필요한 모델이 다 있고, 크기가 맞고, 개당 삼�
   expect(box('rail').max[2]).toBeCloseTo(4, 1);
   expect(box('lamp').min[0]).toBeLessThan(-2); // 팔이 길 쪽(-X)으로 뻗는다
   expect(root.listMaterials().map((m) => m.getName()).sort()).toEqual(['asphalt', 'roadside']);
+  for (const t of root.listTextures()) expect(t.getMimeType()).toBe('image/ktx2');
+});
+
+it('자연물: 세 단계 모형이 다 있고, 삼각형 수를 지키고, 게임에 적어 둔 크기와 맞는다', async () => {
+  const root = await read('nature');
+  const info = (name: string) => {
+    const node = root.listNodes().find((n) => n.getName() === name);
+    expect(node, name).toBeTruthy();
+    const m = node!.getWorldMatrix();
+    const min = [99, 99, 99];
+    const max = [-99, -99, -99];
+    let triangles = 0;
+    for (const p of node!.getMesh()!.listPrimitives()) {
+      triangles += p.getIndices()!.getCount() / 3;
+      const pos = p.getAttribute('POSITION')!;
+      const e: number[] = [];
+      for (let i = 0; i < pos.getCount(); i++) {
+        pos.getElement(i, e);
+        for (let a = 0; a < 3; a++) {
+          const v = m[a]! * e[0]! + m[a + 4]! * e[1]! + m[a + 8]! * e[2]! + m[a + 12]!;
+          min[a] = Math.min(min[a]!, v);
+          max[a] = Math.max(max[a]!, v);
+        }
+      }
+    }
+    return { min, max, triangles };
+  };
+  for (const [kinds, limit] of [[TREES, 8000], [BUSHES, 500], [ROCKS, 5000], [CLIFFS, 5000]] as const) {
+    for (const kind of kinds) {
+      const [near, mid, far] = ['', '_mid', '_far'].map((k) => info(kind + k)) as [ReturnType<typeof info>, ReturnType<typeof info>, ReturnType<typeof info>];
+      expect(near.triangles, kind).toBeLessThanOrEqual(limit);
+      expect(mid.triangles, kind).toBeLessThan(near.triangles * 0.5);
+      expect(far.triangles, kind).toBeLessThan(mid.triangles * 0.5);
+      expect(near.min[1], kind).toBeLessThan(0); // 밑동은 땅속까지
+    }
+  }
+  for (const k of ['grass', 'grass_mid', 'grass_far']) expect(info(k).triangles).toBeLessThanOrEqual(500);
+  // 먼 나무 그림의 높이, 절벽의 크기는 모델에서 잰 값과 같아야 한다
+  TREES.forEach((k, i) => expect(BOARDS[i]![1]).toBeCloseTo(info(k).max[1]! + 0.15, 1));
+  for (const k of CLIFFS) {
+    const b = info(k);
+    expect(CLIFF_SHAPE[k].high).toBeCloseTo(b.max[1]!, 0);
+    expect(CLIFF_SHAPE[k].half).toBeCloseTo((b.max[0]! - b.min[0]!) / 2, 0);
+  }
   for (const t of root.listTextures()) expect(t.getMimeType()).toBe('image/ktx2');
 });

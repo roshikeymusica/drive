@@ -19,6 +19,7 @@ import { ChaseCamera } from './vehicle/chaseCamera';
 import { collide, type Hit } from './vehicle/collision';
 import { createCar, interpolateCar, sinkCar, stepCar, type CarInput } from './vehicle/physics';
 import { CoastWorld } from './world/coastWorld';
+import { isTree } from './world/gen/plants';
 import { Obstacles } from './world/obstacles';
 import { WorldGround } from './world/worldGround';
 
@@ -51,6 +52,7 @@ function start(): void {
   const modelWait = setTimeout(() => { modelsReady = true; }, 15000);
   void Promise.all([
     models.load('car').then((m) => m && visual.replace(m)),
+    models.load('nature').then((m) => m && world.useNature(m)),
     models.load('roadside').then((m) => m && world.useRoadside(m)),
   ]).then(() => {
     clearTimeout(modelWait);
@@ -182,7 +184,7 @@ function start(): void {
     world.broken.add(o.cx, o.cz, o.code);
     world.chunks.hide(o.cx, o.cz, o.code);
     world.wreckage.add(o.item, car.vx, car.vz, (x, z) => ground.height(x, z));
-    if (o.item.kind !== 'pine' && o.item.kind !== 'cypress') {
+    if (!isTree(o.item.kind)) {
       sound?.play('thud', k * 0.6);
       burst.emit(o.item.kind === 'marker' ? 'dust' : 'spark', 12 + k * 20, [at[0], at[1] + 0.5, at[2]], [0.15, 0.3], [car.vx * 0.4, 2, car.vz * 0.4], 3);
       return;
@@ -190,7 +192,7 @@ function start(): void {
     sound?.play('crack', k);
     const push: [number, number, number] = [car.vx * 0.45, 3, car.vz * 0.45];
     burst.emit('wood', 30 + k * 30, [at[0], at[1] + 0.8, at[2]], [0.3, 0.5], push, 4);
-    const crown = o.item.kind === 'pine' ? 6.3 : 4;
+    const crown = o.item.kind.startsWith('pine') ? 6.5 : 4;
     burst.emit('leaf', 50 + k * 60, [at[0], at[1] + crown * o.item.sy, at[2]], [1.8 * o.item.sx, 1.6], [car.vx * 0.2, 1, car.vz * 0.2], 3);
   };
 

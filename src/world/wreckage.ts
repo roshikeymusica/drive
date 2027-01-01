@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, smoothstep } from '../core/math';
-import type { Placed, PropKind } from './gen/chunk';
+import type { PropKind } from './gen/chunk';
+import { TREES, isTree, type Placed } from './gen/plants';
 import { inAir } from './atmosphere';
 import type { PropModel } from './props';
 
 const FALLING = 14; // 동시에 쓰러지는 것
-const KINDS = ['pine', 'cypress', 'marker', 'sign_left', 'sign_right', 'sign_rock', 'chev_left', 'chev_right'] as const;
+const KINDS = [...TREES, 'marker', 'sign_left', 'sign_right', 'sign_rock', 'chev_left', 'chev_right'] as const;
 type FallKind = (typeof KINDS)[number];
-const isTree = (kind: PropKind) => kind === 'pine' || kind === 'cypress';
 const STUMPS = 400; // 그루터기가 이보다 많아지면 오래된 것부터 사라진다
 const REST = 4; // 쓰러진 뒤 이만큼 있다가
 const SINK = 1.6; // 이 시간 동안 땅으로 꺼진다

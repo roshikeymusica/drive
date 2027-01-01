@@ -42,6 +42,10 @@
 pip install bpy pillow scipy scikit-image
 python assets/blender/car.py - final
 python assets/blender/roadside.py - final
+python assets/blender/nature_tex.py
+python assets/blender/nature.py bake rock cliff
+python assets/blender/nature.py billboards
+python assets/blender/nature.py export
 npm run models
 ```
 
@@ -50,6 +54,7 @@ npm run models
 `npm run models roadside` 처럼 이름을 주면 그것만 압축한다.
 
 도로 포장과 전봇대의 질감은 [Poly Haven](https://polyhaven.com) 의 CC0 텍스처(`asphalt_pit_lane`, `brushed_concrete`)로 만들었다.
+나무껍질은 `pine_bark`, `bark_willow_02`, 바위와 절벽은 `rock_face_03`, `cliff_side` 를 썼다.
 스크립트가 필요할 때 내려받는다.
 
 ### 프레임 기록
@@ -61,3 +66,6 @@ npm run models
 | 교체 전 (`f980531`) | 228 / 238 / 258 | 113 / 137 / 151만 | 349 / 414 / 448 ms | 0.2 MB |
 | 차 교체 | 187 / 197 / 217 | 131 / 155 / 169만 | 397 / 462 / 484 ms | 3.6 MB |
 | 도로 시설 | 200 / 215 / 237 | 139 / 161 / 180만 | 428 / 496 / 527 ms | 8.4 MB |
+| 자연물 | 190 / 200 / 215 | 91 / 99 / 113만 | 460 / 537 / 522 ms | 24 MB |
+
+자연물을 잴 때 교체 전 버전도 다시 재니 377 / 445 / 473 ms 였다.

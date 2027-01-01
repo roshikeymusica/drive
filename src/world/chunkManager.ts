@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import ChunkWorker from './chunkWorker?worker&inline';
 import type { ChunkRequest } from './chunkWorker';
-import { CHUNK, LOD_CELLS, PROPS, generateChunk, groundIndex, type ChunkData, type PropKind } from './gen/chunk';
+import { CHUNK, LOD_CELLS, PROPS, SCATTER, generateChunk, groundIndex, type ChunkData, type PropKind } from './gen/chunk';
 import { Terrain } from './gen/terrain';
 import { groundMaterial, roadMaterial } from './materials';
 import type { Broken } from './obstacles';
 import type { PropModel } from './props';
+import { Scatter } from './scatter';
 
 export const VIEW = 1900; // 이 거리까지 만든다
 const LOD_RANGE = [380, 820, 1350] as const;
@@ -21,11 +22,14 @@ interface Loaded {
 }
 
 const pickShape = (m: PropModel, lod: number, close: boolean) => (lod > 0 ? m.far : close ? m.near : m.mid ?? m.near);
+const scattered = new Set<PropKind>(SCATTER);
 const keyOf = (cx: number, cz: number) => `${cx},${cz}`;
 
 /** 차 주변 청크를 만들고, 멀어진 청크는 그래픽 메모리까지 비운다. */
 export class ChunkManager {
   readonly root = new THREE.Group();
+  /** 나무, 덤불, 바위, 절벽은 청크 그룹에 넣지 않고 여기서 따로 그린다 */
+  readonly scatter: Scatter;
   private readonly loaded = new Map<string, Loaded>();
   private readonly pending = new Map<string, number>(); // 청크 → 만들고 있는 lod
   private readonly workers: { worker: Worker; busy: number }[] = [];
@@ -39,6 +43,7 @@ export class ChunkManager {
   private oz = 0;
 
   constructor(private seed: number, private readonly props: Record<PropKind, PropModel>, private readonly broken: Broken) {
+    this.scatter = new Scatter(props);
     const count = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 2));
     try {
       for (let i = 0; i < count; i++) this.addWorker();
@@ -178,7 +183,7 @@ export class ChunkManager {
     }
     for (const kind of PROPS) {
       const list = data.props[kind];
-      if (!list) continue;
+      if (!list || scattered.has(kind)) continue;
       const model = this.props[kind];
       const mesh = new THREE.InstancedMesh(pickShape(model, data.lod, false), model.material, 0);
       mesh.instanceMatrix = new THREE.InstancedBufferAttribute(list.matrices, 16);
@@ -193,6 +198,8 @@ export class ChunkManager {
       }
       group.add(mesh);
     }
+    this.scatter.add(key, data);
+    for (const code of this.broken.inChunk(data.cx, data.cz)) this.scatter.hide(key, code);
     const empty = group.children.length === 0;
     this.loaded.set(key, { lod: data.lod, group: empty ? null : group, close: false });
     if (empty) return;
@@ -203,6 +210,7 @@ export class ChunkManager {
   /** 모형을 바꾼 뒤 부른다. 이미 깔린 청크도 새 모형으로 바꾼다 */
   refreshProps(): void {
     for (const c of this.loaded.values()) this.dress(c, c.close);
+    this.scatter.refreshProps();
   }
 
   /** 거리에 맞는 모형을 입힌다 */
@@ -219,6 +227,7 @@ export class ChunkManager {
 
   /** 부서진 것을 제자리에서 지운다 (그루터기와 쓰러지는 모습은 wreckage 가 그린다) */
   hide(cx: number, cz: number, code: number): void {
+    this.scatter.hide(keyOf(cx, cz), code);
     const group = this.loaded.get(keyOf(cx, cz))?.group;
     for (const o of group?.children ?? []) if (o instanceof THREE.InstancedMesh) this.erase(o, code);
   }
@@ -234,6 +243,7 @@ export class ChunkManager {
   private unload(key: string): void {
     const c = this.loaded.get(key);
     this.loaded.delete(key);
+    this.scatter.remove(key);
     if (!c?.group) return;
     this.root.remove(c.group);
     for (const o of c.group.children) {

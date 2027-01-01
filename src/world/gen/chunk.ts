@@ -1,7 +1,8 @@
-import { clamp, lerp, smoothstep } from '../../core/math';
+import { lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
 import { RAIL_D, SEGMENT, bankOf } from './road';
 import { FIXTURES, beside, fixturesAt, polePair, type FixtureKind } from './roadside';
+import { BUSHES, CLIFFS, CLIFF_CELL, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, isTree, plantAt } from './plants';
 import { SEA_LIMIT, type Terrain } from './terrain';
 
 /**
@@ -15,9 +16,11 @@ const LOD_DROP = [0.12, 0.35, 0.9, 2] as const;
 const SKIRT = [1.5, 4, 9, 18] as const;
 /** 길이 있는 청크는 멀어도 이 정도는 세밀하게 만들어 길이 땅에 묻히지 않게 한다 */
 const ROAD_LOD = 1;
-const PLANT_CELL = 8;
 
-export const PROPS = ['pine', 'cypress', 'bush', 'rock', 'rail', 'rail_a', 'rail_b', 'wire', ...FIXTURES] as const;
+/** 차와의 거리에 따라 하나씩 세밀함을 고르는 것들 (scatter.ts) */
+export const SCATTER = [...TREES, ...BUSHES, ...ROCKS, ...CLIFFS] as const;
+export type ScatterKind = (typeof SCATTER)[number];
+export const PROPS = [...SCATTER, 'forest', 'rail', 'rail_a', 'rail_b', 'wire', ...FIXTURES] as const;
 export type PropKind = (typeof PROPS)[number];
 export interface Instances {
   matrices: Float32Array; // 개당 16
@@ -46,11 +49,13 @@ class InstanceList {
   readonly m: number[] = [];
   readonly c: number[] = [];
   readonly cells: number[] = [];
-  /** 세로축 회전과 크기 */
-  add(x: number, y: number, z: number, rot: number, sx: number, sy: number, sz: number, tint: number): void {
+  /** 세로축 회전, 뒤로 누운 각도, 크기 */
+  add(x: number, y: number, z: number, rot: number, sx: number, sy: number, sz: number, tint: number, lean = 0): void {
     const c = Math.cos(rot);
     const s = Math.sin(rot);
-    this.m.push(c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1);
+    const u = Math.cos(lean);
+    const v = Math.sin(lean);
+    this.m.push(c * sx, 0, -s * sx, 0, -s * v * sz, u * sy, -c * v * sz, 0, s * u * sz, v * sy, c * u * sz, 0, x, y, z, 1);
     this.c.push(tint, tint, tint);
   }
   /** a 에서 b 로 향하는 길쭉한 조각 (모델 길이 1, +Z 방향) */
@@ -283,70 +288,28 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
 /** 멀리서는 안 보여서 그리지 않는 것 */
 const SMALL = new Set<FixtureKind>(['sign_left', 'sign_right', 'sign_rock', 'chev_left', 'chev_right']);
 
-/** 나무나 바위가 하나 들어갈 수 있는 칸의 크기 */
-export const PLANT_CELL_SIZE = PLANT_CELL;
-
-/** 땅에 놓인 것 하나 */
-export interface Placed {
-  kind: PropKind;
-  x: number;
-  y: number;
-  z: number;
-  rot: number;
-  sx: number;
-  sy: number;
-  sz: number;
-  tint: number;
-}
-export interface Plant extends Placed {
-  kind: 'pine' | 'cypress' | 'bush' | 'rock';
-}
-
-/** 칸 하나에 난 것. 화면과 충돌 계산이 같이 써서 보이는 것과 부딪히는 것이 늘 같다 */
-export function plantAt(t: Terrain, gx: number, gz: number): Plant | null {
-  const r = (salt: number) => hash(t.seed, gx, gz, 70 + salt);
-  const roll = r(0);
-  const x = (gx + 0.1 + r(1) * 0.8) * PLANT_CELL;
-  const z = (gz + 0.1 + r(2) * 0.8) * PLANT_CELL;
-  const treeChance = 0.018 + t.forest(x, z) * 0.5;
-  if (roll > treeChance + 0.1) return null;
-  if (t.road.nearest(x, z, 15)) return null;
-  const y = t.height(x, z);
-  if (y < 2.5) return null;
-  const grade = Math.hypot(t.height(x + 2, z) - y, t.height(x, z + 2) - y) / 2;
-  const size = r(3);
-  const base = { x, z, rot: r(4) * Math.PI * 2, tint: lerp(0.75, 1.2, r(5)) };
-  if (roll < treeChance) {
-    if (grade > 0.75 || y < 4) return null;
-    const sink = grade * 0.5 + 0.1;
-    if (r(6) < 0.14) {
-      const s = lerp(0.8, 1.35, size);
-      return { ...base, kind: 'cypress', y: y - sink, sx: s, sy: s * lerp(0.9, 1.25, r(8)), sz: s };
-    }
-    const s = lerp(0.65, 1.3, size * size);
-    return { ...base, kind: 'pine', y: y - sink, sx: s, sy: s * lerp(0.85, 1.15, r(8)), sz: s };
-  }
-  if (grade > 0.8 || r(6) < 0.25) {
-    const s = lerp(0.3, 1.7, size ** 3);
-    return { ...base, kind: 'rock', y: y - s * 0.25, sx: s * 1.3, sy: s * 0.9, sz: s };
-  }
-  if (grade >= 0.7) return null;
-  const s = lerp(0.5, 1.3, size);
-  return { ...base, kind: 'bush', y: y - 0.1, sx: s, sy: s * clamp(0.6 + r(8) * 0.4, 0, 1), sz: s };
-}
-
+/** 먼 숲은 나무마다 그림 한 장으로 그린다. 색의 둘째 칸에 나무 종류를 적는다 */
 function plant(t: Terrain, x0: number, z0: number, lod: number, list: (k: PropKind) => InstanceList): void {
-  const n = CHUNK / PLANT_CELL;
-  const gx0 = x0 / PLANT_CELL;
-  const gz0 = z0 / PLANT_CELL;
+  const n = CHUNK / PLANT_CELL_SIZE;
+  const gx0 = x0 / PLANT_CELL_SIZE;
+  const gz0 = z0 / PLANT_CELL_SIZE;
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
-      if (lod === 2 && hash(t.seed, gx0 + i, gz0 + j, 77) > 0.55) continue; // 먼 숲은 솎아 낸다
+      if (lod === 2 && hash(t.seed, gx0 + i, gz0 + j, 77) > 0.55) continue; // 아주 먼 숲은 솎아 낸다
       const p = plantAt(t, gx0 + i, gz0 + j);
-      if (!p || (lod > 0 && (p.kind === 'bush' || p.kind === 'rock'))) continue;
-      const l = list(p.kind);
+      if (!p || (lod > 0 && !isTree(p.kind))) continue;
+      const l = list(lod > 0 ? 'forest' : p.kind);
       l.add(p.x - x0, p.y, p.z - z0, p.rot, p.sx, p.sy, p.sz, p.tint);
+      if (lod > 0) l.c[l.c.length - 2] = (TREES as readonly string[]).indexOf(p.kind);
       l.cells.push(j * n + i);
+    }
+  }
+  if (lod > 1) return;
+  const m = CHUNK / CLIFF_CELL;
+  for (let j = 0; j < m; j++) {
+    for (let i = 0; i < m; i++) {
+      const c = cliffAt(t, x0 / CLIFF_CELL + i, z0 / CLIFF_CELL + j);
+      if (c) list(c.kind).add(c.x - x0, c.y, c.z - z0, c.rot, c.sx, c.sy, c.sz, c.tint, c.lean);
     }
   }
 }

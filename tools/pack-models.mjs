@@ -2,7 +2,7 @@
 //   삼각형 줄이기 → 재질에 구운 그림 붙이기 → 텍스처 KTX2, 메시 Meshopt 압축
 // 실행: npm run models [이름...]
 //   --preview: 확인용 페이지(dist-preview)에 넣을 것. KTX2 를 못 푸는 환경이라 WebP 를 쓴다
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
 import { dedup, prune, quantize, reorder, textureCompress, weld } from '@gltf-transform/functions';
@@ -35,7 +35,7 @@ function borderPoints(prim, into) {
 }
 
 /** 곡면의 법선과 색이 덜 망가지는 쪽으로 삼각형을 합친다. 가장자리는 옆 부품과 맞물리니 건드리지 않는다 */
-function simplify(prim, target, error, fixed) {
+function simplify(prim, target, error, fixed, flags) {
   const index = new Uint32Array(prim.getIndices().getArray());
   if (index.length / 3 <= target) return index.length / 3;
   const attribute = (name) => prim.getAttribute(name);
@@ -57,7 +57,7 @@ function simplify(prim, target, error, fixed) {
     at += n;
   }
   const locks = Uint8Array.from({ length: count }, (_, i) => (fixed.has(KEY(pos, i)) ? 1 : 0));
-  const [out] = MeshoptSimplifier.simplifyWithAttributes(index, pos, 3, data, stride, weights, locks, Math.floor(target) * 3, error, []);
+  const [out] = MeshoptSimplifier.simplifyWithAttributes(index, pos, 3, data, stride, weights, locks, Math.floor(target) * 3, error, flags);
   prim.getIndices().setArray(new Uint32Array(out));
   return out.length / 3;
 }
@@ -80,7 +80,7 @@ async function pack(name, spec) {
   for (const mesh of root.listMeshes()) {
     const key = Object.keys(spec.triangles ?? {}).find((k) => mesh.getName().startsWith(k));
     for (const prim of mesh.listPrimitives()) {
-      if (key) console.log(`  ${mesh.getName()}: ${prim.getIndices().getCount() / 3} → ${simplify(prim, spec.triangles[key], spec.error ?? 0.002, fixed)}`);
+      if (key) console.log(`  ${mesh.getName()}: ${prim.getIndices().getCount() / 3} → ${simplify(prim, spec.triangles[key], spec.error ?? 0.002, fixed, spec.flags ?? [])}`);
     }
   }
   for (const [material, use] of Object.entries(spec.textures ?? {})) {
@@ -116,3 +116,9 @@ async function pack(name, spec) {
 await mkdir(OUT, { recursive: true });
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 for (const [name, spec] of Object.entries(MODELS)) if (!wanted.length || wanted.includes(name)) await pack(name, spec);
+
+// 처음 로딩에 받는 양의 한도
+const sizes = await Promise.all((await readdir(OUT)).map(async (f) => (await stat(new URL(f, OUT))).size));
+const total = sizes.reduce((a, b) => a + b, 0) / 1024 / 1024;
+console.log(`모델 전체 ${total.toFixed(1)} MB`);
+if (total > 29) throw new Error('처음에 받는 모델이 29MB 를 넘는다');

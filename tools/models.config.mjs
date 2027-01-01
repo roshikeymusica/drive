@@ -17,4 +17,18 @@ export const MODELS = {
       asphalt: { color: 'asphalt_color.png', normal: 'asphalt_normal.png' },
     },
   },
+  nature: {
+    // 가까운 모형은 블렌더에서 이미 줄였고, 여기서 중간과 먼 모형을 만든다
+    triangles: Object.fromEntries(['rock_a', 'rock_b', 'rock_c', 'rock_d', 'rock_e', 'cliff_a', 'cliff_b', 'cliff_c'].flatMap((n) => [[`${n}_mid`, 1000], [`${n}_far`, 220]])),
+    error: 0.3,
+    flags: ['Permissive'], // 멀리서만 쓰니 펼친 그림의 경계가 조금 어긋나도 된다
+    ktx2: { isUASTC: true, enableRDO: true, rdoQualityLevel: 3, needSupercompression: true },
+    textures: {
+      foliage: { color: 'foliage_color.png', normal: 'foliage_normal_s.png' },
+      rock: { color: 'rock_atlas_color.png', normal: 'rock_atlas_normal_s.png' },
+      cliff: { color: 'cliff_atlas_color.png', normal: 'cliff_atlas_normal_s.png' },
+      ground: { color: 'cliff_color.png', normal: 'cliff_normal.png' },
+      billboard: { color: 'billboard_color.png', normal: 'billboard_normal_s.png' },
+    },
+  },
 };

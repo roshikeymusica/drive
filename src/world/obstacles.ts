@@ -1,4 +1,5 @@
-import { CHUNK, PLANT_CELL_SIZE, plantAt, type Placed } from './gen/chunk';
+import { CHUNK } from './gen/chunk';
+import { CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, cliffAt, cliffPoint, isRock, isTree, plantAt, type Placed } from './gen/plants';
 import type { RoadSegment } from './gen/road';
 import { fixturesAt, type FixtureKind } from './gen/roadside';
 import type { Terrain } from './gen/terrain';
@@ -51,6 +52,7 @@ const POSTS: Record<FixtureKind, { radius: number; top: number; breakable: boole
 /** 차 가까이에 있는 나무, 바위, 길가 시설을 찾아 준다. 덤불과 작은 돌은 그냥 밟고 지나간다. */
 export class Obstacles {
   private readonly cache = new Map<string, Obstacle | null>();
+  private readonly walls = new Map<string, Obstacle[]>();
   private readonly posts = new Map<string, Obstacle[]>();
 
   constructor(private readonly terrain: Terrain, private readonly broken: Broken) {}
@@ -68,6 +70,9 @@ export class Obstacles {
         if (o) keep(o);
       }
     }
+    const wx = Math.floor(x / CLIFF_CELL);
+    const wz = Math.floor(z / CLIFF_CELL);
+    for (let gz = wz - 1; gz <= wz + 1; gz++) for (let gx = wx - 1; gx <= wx + 1; gx++) out.push(...this.cliff(gx, gz));
     const hit = this.terrain.road.nearest(x, z, 14);
     if (hit && Math.abs(hit.d) > 3) {
       const { segment: r, piece } = hit;
@@ -100,6 +105,27 @@ export class Obstacles {
     return list;
   }
 
+  /** 절벽 조각은 나란히 선 동그라미 셋으로 친다 */
+  private cliff(gx: number, gz: number): Obstacle[] {
+    const key = `${gx},${gz}`;
+    let list = this.walls.get(key);
+    if (!list) {
+      if (this.walls.size > 1000) this.walls.clear();
+      const c = cliffAt(this.terrain, gx, gz);
+      list = [];
+      if (c) {
+        const { half, high, out } = CLIFF_SHAPE[c.kind];
+        const radius = half * 0.36 * c.sx;
+        for (const side of [-0.55, 0, 0.55]) {
+          const [x, , z] = cliffPoint(c, [half * side, 0, out * (side ? 0.45 : 0.8) - half * 0.36]);
+          list.push({ cx: 0, cz: 0, code: -1, item: { ...c, x, z }, radius, top: c.y + high * 0.7 * c.sy, breakable: false, weight: 1 });
+        }
+      }
+      this.walls.set(key, list);
+    }
+    return list;
+  }
+
   private plant(gx: number, gz: number): Obstacle | null {
     const key = `${gx},${gz}`;
     let o = this.cache.get(key);
@@ -113,15 +139,15 @@ export class Obstacles {
 
   private make(gx: number, gz: number): Obstacle | null {
     const item = plantAt(this.terrain, gx, gz);
-    if (!item || item.kind === 'bush') return null;
+    if (!item || !(isTree(item.kind) || isRock(item.kind))) return null;
     const n = CHUNK / PLANT_CELL_SIZE;
     const cx = Math.floor(gx / n);
     const cz = Math.floor(gz / n);
     const at = { cx, cz, code: (gz - cz * n) * n + gx - cx * n, item, weight: item.sx };
-    if (item.kind === 'rock') {
+    if (isRock(item.kind)) {
       if (item.sz < 0.5) return null;
-      return { ...at, radius: item.sz * 1.05, top: item.y + item.sy * 1.2, breakable: false };
+      return { ...at, radius: item.sz * 0.9, top: item.y + item.sy, breakable: false };
     }
-    return { ...at, radius: 0.32 * item.sx, top: item.y + 6 * item.sy, breakable: true };
+    return { ...at, radius: 0.28 * item.sx, top: item.y + 6 * item.sy, breakable: true };
   }
 }
