@@ -19,6 +19,7 @@ export class Input {
   private readonly keys = new Set<string>();
   private padReset = false;
   private padMenu = false;
+  private padDown = 0;
   private padPick: PadStep | null = null;
   private repeatAt = 0;
   /** 버튼을 고르느라 누른 A 는 뗄 때까지 드리프트로 치지 않는다 */
@@ -29,6 +30,8 @@ export class Input {
   onMenu: (pad: boolean) => boolean = () => false;
   /** 게임패드로 버튼 고르기. 고르는 화면이 떠 있었으면 true */
   onPick: (step: PadStep) => boolean = () => false;
+  /** 게임패드의 아무 버튼이나 새로 눌렀을 때 */
+  onPadPress: () => void = () => {};
   onReset: () => void = () => {};
   onTogglePanel: () => void = () => {};
 
@@ -65,6 +68,9 @@ export class Input {
 
     const pad = this.gamepad();
     if (pad) {
+      const count = pad.buttons.filter((b) => b.value > 0.5).length;
+      if (count > this.padDown) this.onPadPress();
+      this.padDown = count;
       const menu = !!pad.buttons[9]?.pressed; // Start
       // 메뉴가 없는 화면에서는 Start 도 결정 버튼이다
       if (menu && !this.padMenu && !this.onMenu(true)) this.onPick('ok');

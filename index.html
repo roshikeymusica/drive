@@ -84,18 +84,24 @@
       <p><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 시작</p>
     </main>
     <main id="ready" class="screen" hidden>
-      <h1>AI Match</h1>
-      <p>결승선까지 약 10km 를 달려요. R 로 복귀하면 1초 동안 시동이 꺼져요</p>
+      <h1></h1>
+      <p id="ready-about"></p>
+      <section id="records" aria-label="내 최고 기록" hidden>
+        <h2>내 최고 기록</h2>
+        <p>아직 기록이 없어요</p>
+        <ol></ol>
+      </section>
       <div class="picks"></div>
       <p><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 결정</p>
     </main>
     <main id="result" class="screen" hidden>
       <h1></h1>
-      <p id="result-time"></p>
+      <p id="result-note"></p>
       <div class="picks"></div>
       <p><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 결정</p>
     </main>
     <div id="focus" hidden>화면을 클릭하면 조작할 수 있어요</div>
+    <div id="sound-hint" role="status" hidden>소리를 켜려면 키보드나 마우스를 한 번 눌러 주세요</div>
     <div id="error" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

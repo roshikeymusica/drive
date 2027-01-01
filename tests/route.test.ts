@@ -11,6 +11,10 @@ describe('주소로 여는 화면', () => {
     expect(readRoute(`?seed=${'a'.repeat(99)}`)).toMatchObject({ seed: 'a'.repeat(40) });
     expect(readRoute('?mode=toString&seed=abc')).toMatchObject({ mode: 'free', seed: 'abc' });
   });
+  it('Time Match 주소는 그 준비 화면으로 간다', () => {
+    expect(readRoute('?mode=time&seed=abc')).toEqual({ screen: 'play', mode: 'time', seed: 'abc' });
+    expect(readRoute('?mode=time')).toEqual({ screen: 'play', mode: 'time', seed: null });
+  });
   it('만드는 중인 AI Match 는 배포판에서 막힌다', async () => {
     expect(readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'play', mode: 'ai', seed: 'abc' });
     vi.stubEnv('DEV', false);

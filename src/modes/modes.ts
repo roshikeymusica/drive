@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { CarInput, CarState } from '../vehicle/physics';
 import type { Course, Pose } from '../world/gen/course';
 
-export type ModeId = 'free' | 'ai' | 'duel';
+export type ModeId = 'free' | 'time' | 'ai' | 'duel';
 
 export interface ModeInfo {
   id: ModeId;
@@ -19,6 +19,7 @@ const DEV = import.meta.env.DEV;
 /** 메인 화면에 나오는 순서 */
 export const MODES: readonly ModeInfo[] = [
   { id: 'free', name: 'Free', about: '노을 지는 길을 마음껏 달려요', ready: true },
+  { id: 'time', name: 'Time Match', about: '혼자 달려 내 최고 기록을 깨요', ready: true },
   { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: DEV, tag: DEV ? '만드는 중' : '준비 중' },
   { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: false, tag: '준비 중' },
 ];
@@ -49,7 +50,7 @@ export interface Play {
   enter(): void;
   leave(): void;
   /** 새 맵이 깔렸을 때. 차를 놓을 자리를 돌려주면 거기서 시작한다 */
-  mapped?(course: Course): Pose;
+  mapped?(course: Course, seed: string): Pose;
   /** 누른 키 가운데 지금 쓸 수 있는 것만 남긴다 */
   control(keys: CarInput, car: CarState): CarInput;
   /** 물리 계산 한 번(1/120초)마다. 맵을 불러오는 동안에는 부르지 않는다 */

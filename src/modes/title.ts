@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { LOOK } from '../config/look';
 import { DEG } from '../core/math';
 import type { CarInput } from '../vehicle/physics';
-import { Picker } from '../ui/picker';
+import { Picker, type Choice } from '../ui/picker';
 import { IDLE, MODES, type Frame, type ModeId, type Play } from './modes';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -28,14 +28,15 @@ export class Title implements Play {
   readonly drive = false;
   readonly engine = false;
   private readonly note = $('#title-note');
-  private readonly picker: Picker;
+  private readonly picker = new Picker($('#title'));
+  private readonly choices: Choice[];
   private time = 0;
 
   constructor(onStart: (mode: ModeId) => void) {
-    this.picker = new Picker($('#title'), MODES.map((m) => ({
+    this.choices = MODES.map((m) => ({
       name: m.name, about: m.about, tag: m.tag, blocked: !m.ready,
       run: () => { if (m.ready) onStart(m.id); else this.soon(m.id); },
-    })));
+    }));
   }
 
   /** 아직 없는 모드라고 알린다 */
@@ -47,7 +48,7 @@ export class Title implements Play {
     this.note.textContent = '';
     this.time = 0;
     document.body.dataset.screen = 'title';
-    this.picker.show();
+    this.picker.show(this.choices);
   }
 
   leave(): void {

@@ -9,7 +9,7 @@ Free(기존), Time Match, AI Match, Duel Match 네 모드로 나눈다. 아래 "
 - [x] 1단계: 메인 화면과 모드 구분
 - [x] 2단계: 6차선 도로
 - [x] 3단계: 레이스 기본
-- [ ] 4단계: Time Match
+- [x] 4단계: Time Match
 - [ ] 5단계: AI
 - [ ] 6단계: 엔딩
 - [ ] 7단계: Duel, AI 상대
@@ -108,7 +108,7 @@ Free(기존), Time Match, AI Match, Duel Match 네 모드로 나눈다. 아래 "
 
 ## 3단계: 레이스 기본 ✅ 완료
 
-수치는 `src/config/race.ts`, 규칙은 `src/modes/race.ts`, 화면은 `src/modes/aiMatch.ts` 에 있다. 계획과 다르거나 뒤로 미룬 것:
+수치는 `src/config/race.ts`, 규칙은 `src/modes/race.ts`, 화면은 `src/modes/match.ts` 에 있다. 계획과 다르거나 뒤로 미룬 것:
 
 - AI Match 는 `npm run dev` 로 열었을 때만 들어갈 수 있다. 배포판에서는 6단계가 끝날 때까지 "준비 중"이다. 공개할 때 `src/modes/modes.ts` 의 `DEV` 를 지운다.
 - Match 에서는 나무, 표지판, 기둥과 부딪히지 않는다. 모두 가드레일 바깥이고, 비스듬히 박은 차의 모서리가 레일 뒤 기둥에 걸려 멈추는 일이 있었다.
@@ -150,11 +150,13 @@ Free(기존), Time Match, AI Match, Duel Match 네 모드로 나눈다. 아래 "
 - 오른쪽 아래 속도계는 그대로.
 - 지금 왼쪽 아래의 `#help` 는 Match 에서 카운트다운 때만 보인다.
 
-## 4단계: Time Match
+## 4단계: Time Match ✅ 완료
+
+두 모드가 같이 쓰는 것은 `src/modes/match.ts`, Time Match 만의 것은 `src/modes/timeMatch.ts`, 기록 저장은 `src/modes/records.ts` 에 있다.
 
 혼자 달려서 내 최고 기록을 깨는 모드. 코스, 출발, 가드레일, 리스폰 패널티, 포기는 AI Match 와 똑같고 순위만 없다.
 
-- 지금 `src/modes/aiMatch.ts` 에 있는 준비 화면, 카운트다운, 기록 표시를 두 모드가 같이 쓰게 나눈다. 규칙을 두 벌 만들지 않는다.
+- 준비 화면, 카운트다운, 기록 표시는 AI Match 와 같이 쓴다. 규칙을 두 벌 만들지 않는다.
 - 달리는 동안 왼쪽 아래의 순위를 보이지 않는다. 위쪽 가운데의 남은 거리와 기록은 그대로 둔다.
 - 끝나면 순위나 승자 대신 걸린 시간을 크게 보여 준다. 3위 안에 들었으면 몇 위 기록인지도 알려 준다.
 

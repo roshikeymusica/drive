@@ -9,6 +9,9 @@ import { seedFromText } from './core/random';
 import { Burst } from './fx/burst';
 import { TireFx } from './fx/tireFx';
 import { AiMatch } from './modes/aiMatch';
+import { Match, MatchUi, type Handlers } from './modes/match';
+import { Records } from './modes/records';
+import { TimeMatch } from './modes/timeMatch';
 import { Free } from './modes/free';
 import { IDLE, type Frame, type ModeId, type Play } from './modes/modes';
 import { readRoute } from './modes/route';
@@ -106,16 +109,19 @@ function start(): void {
   // ---- 소리: 브라우저는 키나 마우스를 한 번 눌러야 소리를 허락한다
   let audio: AudioContext | null = null;
   let sound: Sound | null = null;
+  let noAudio = false;
+  const soundHint = $('#sound-hint');
   const wakeAudio = () => {
+    if (noAudio) return;
     if (!audio) {
       try {
         audio = new AudioContext();
+        audio.addEventListener('statechange', () => { if (audio!.state === 'running') soundHint.hidden = true; });
         sound = new Sound(audio);
         sound.setVolumes({ master: 0, engine: settings.engine, ambience: settings.ambience });
       } catch (e) {
         console.warn('소리를 켤 수 없음', e);
-        removeEventListener('keydown', wakeAudio);
-        removeEventListener('pointerdown', wakeAudio);
+        noAudio = true;
         return;
       }
     }
@@ -123,6 +129,11 @@ function start(): void {
   };
   addEventListener('keydown', wakeAudio);
   addEventListener('pointerdown', wakeAudio);
+  // 게임패드 버튼으로는 소리를 허락하지 않는 브라우저가 있다. 잠시 기다려 보고 안 켜졌으면 방법을 알려 준다
+  input.onPadPress = () => {
+    wakeAudio();
+    if (audio?.state !== 'running') setTimeout(() => { if (audio && audio.state !== 'running' && !document.hidden) soundHint.hidden = false; }, 700);
+  };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) void audio?.suspend();
     else void audio?.resume();
@@ -151,7 +162,7 @@ function start(): void {
     onSound: () => {},
     onRecover: recover,
     onTuning: togglePanel,
-    onGiveUp: () => ai.giveUp(),
+    onGiveUp: () => { if (play instanceof Match) play.giveUp(); },
     onMain: () => goTitle(),
   });
   input.onReset = recover;
@@ -192,7 +203,7 @@ function start(): void {
     obstacles = new Obstacles(ground.terrain, world.broken);
     sinking = null;
     fade.style.opacity = '0';
-    const start = play.mapped?.(new Course(ground.terrain.road));
+    const start = play.mapped?.(new Course(ground.terrain.road), text);
     if (start) place(start);
     else putOnRoad(ground.terrain.road.xAt(30), 30, 0);
     waiting = true;
@@ -205,12 +216,17 @@ function start(): void {
     startMode(mode);
     seedBar.showAddress(mode);
   });
-  const ai = new AiMatch({
+  const matchUi = new MatchUi();
+  const forMatch: Handlers = {
     onMap: (fresh) => (fresh ? seedBar.set(randomSeed()) : seedBar.again()),
     onMain: () => goTitle(),
     onSound: (shot) => sound?.play(shot, 1),
-  });
-  const modes: Partial<Record<ModeId, Play>> = { free: new Free(), ai };
+  };
+  const modes: Partial<Record<ModeId, Play>> = {
+    free: new Free(),
+    time: new TimeMatch(matchUi, forMatch, new Records()),
+    ai: new AiMatch(matchUi, forMatch),
+  };
   let play: Play = title;
   /** map 은 맵을 새로 까는 일. 없으면 지금 맵에서 이어 간다 */
   const enter = (next: Play, map?: () => void) => {
