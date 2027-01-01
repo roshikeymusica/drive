@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Drive</title>
+    <meta name="claude:search" content="브라우저에서 달리는 3D 드라이브 게임. 키보드나 게임패드로 차를 몰고 드리프트하며 노을 풍경을 구경한다. 점수와 순위는 없다. Arcade driving game, drift, sunset." />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="speed"><b>0</b><span>km/h</span></div>
+    <div id="help">
+      <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 또는 방향키로 운전</p>
+      <p><kbd>Space</kbd> 꺾으면서 누르면 드리프트</p>
+      <p><kbd>R</kbd> 도로로 복귀</p>
+    </div>
+    <button id="tune" type="button">조작감 조절 <kbd>`</kbd></button>
+    <div id="focus" hidden>화면을 클릭하면 조작할 수 있어요</div>
+    <div id="error" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
