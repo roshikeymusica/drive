@@ -7,6 +7,7 @@ import { RenderOrigin } from './core/origin';
 import { seedFromText } from './core/random';
 import { Burst } from './fx/burst';
 import { TireFx } from './fx/tireFx';
+import { ModelLoader } from './render/modelLoader';
 import { Pipeline } from './render/pipeline';
 import { AutoResolution, guessQuality } from './render/quality';
 import { DebugPanel, loadTuning } from './ui/debugPanel';
@@ -44,6 +45,15 @@ function start(): void {
   let ground = new WorldGround(seedFromText(firstSeed));
   let obstacles = new Obstacles(ground.terrain, world.broken);
   const visual = new CarVisual(createPlaceholderCar());
+  // 진짜 차가 도착할 때까지 로딩 화면을 유지한다. 너무 오래 걸리면 임시 모델로 먼저 시작한다
+  const models = new ModelLoader(renderer);
+  let carReady = false;
+  const carWait = setTimeout(() => { carReady = true; }, 15000);
+  void models.load('car').then((model) => {
+    if (model) visual.replace(model);
+    clearTimeout(carWait);
+    carReady = true;
+  });
   const chase = new ChaseCamera();
   const tires = new TireFx();
   const burst = new Burst();
@@ -259,8 +269,8 @@ function start(): void {
     world.update(shown.x, shown.z, px, shown.y, pz, chase.camera, real);
     if (waiting) {
       const p = world.chunks.progress(shown.x, shown.z, 700);
-      loadingText.textContent = `${Math.round(p * 100)}%`;
-      if (p === 1) {
+      loadingText.textContent = `${Math.round(p * (carReady ? 100 : 99))}%`;
+      if (p === 1 && carReady) {
         waiting = false;
         loading.classList.add('off');
       }

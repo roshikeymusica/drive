@@ -32,3 +32,26 @@
 
 `main` 이 바뀌면 GitHub Actions 가 테스트하고, 통과하면 빌드해서 사이트에 올린다.
 설정은 `.github/workflows/deploy.yml` 에 있다. 빌드 결과물은 저장소에 넣지 않는다.
+
+## 3D 모델
+
+모델은 모두 `assets/blender/` 의 블렌더 파이썬 스크립트로 만든다. 게임은 `public/models/` 의 압축된 GLB 를 읽고,
+불러오지 못하면 코드로 만든 임시 모델을 쓴다.
+
+```bash
+pip install bpy pillow scipy scikit-image
+python assets/blender/car.py - final
+npm run models
+```
+
+첫 줄은 블렌더(5.3)를 파이썬 모듈로 설치한다. 파이썬 3.13 이 필요하다.
+`python assets/blender/car.py 폴더 draft 0123` 은 여러 각도의 확인용 그림만 뽑는다.
+
+### 프레임 기록
+
+시드 `bench`, 640×360, 소프트웨어 렌더러. 시간은 그래픽카드와 다르니 앞뒤 비율만 본다.
+
+| 상태 | 드로우콜 (세 곳) | 삼각형 | 그리는 시간 (높음) | 로딩 (압축) |
+| --- | --- | --- | --- | --- |
+| 교체 전 (`f980531`) | 228 / 238 / 258 | 113 / 137 / 151만 | 349 / 414 / 448 ms | 0.2 MB |
+| 차 교체 | 187 / 197 / 217 | 131 / 155 / 169만 | 397 / 462 / 484 ms | 3.6 MB |
