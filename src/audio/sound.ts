@@ -18,6 +18,8 @@ export interface SoundState {
   sea: number;
   seaPan: number;
   underwater: boolean;
+  /** 시간이 흐르는 빠르기. 느려지면 모든 소리가 낮아진다 */
+  rate: number;
 }
 
 export interface Volumes { master: number; engine: number; ambience: number }
@@ -46,6 +48,7 @@ export class Sound {
   private readonly surf: Loop;
   private readonly surfPan: StereoPannerNode;
   private time = 0;
+  private readonly loops: Loop[] = [];
   /** 필터를 완전히 연 상태. 장치가 낼 수 있는 가장 높은 소리보다 조금 아래 */
   private readonly open: number;
 
@@ -87,7 +90,11 @@ export class Sound {
     }
     drive.connect(this.engineTone).connect(this.engineGain).connect(this.engineBus);
 
-    const loop = (type: BiquadFilterType, freq: number, q: number, to: AudioNode, rate = 1) => new Loop(ctx, this.noise, type, freq, q, to, rate);
+    const loop = (type: BiquadFilterType, freq: number, q: number, to: AudioNode, rate = 1) => {
+      const l = new Loop(ctx, this.noise, type, freq, q, to, rate);
+      this.loops.push(l);
+      return l;
+    };
     this.intake = loop('bandpass', 500, 0.8, this.engineBus);
     this.wind = loop('lowpass', 300, 0.4, this.ambienceBus, 0.9);
     this.windHigh = loop('bandpass', 1400, 0.5, this.ambienceBus, 1.1);
@@ -114,13 +121,16 @@ export class Sound {
     const now = this.ctx.currentTime;
     this.time += dt;
     const to = (p: AudioParam, v: number, t = 0.05) => p.setTargetAtTime(v, now, t);
+    // 시간만큼 다 낮추면 작은 스피커에서 안 들려서 절반만(0.25배속이면 한 옥타브) 낮춘다
+    const pitch = Math.sqrt(s.rate);
+    for (const l of this.loops) l.pitch(now, pitch);
     const v01 = clamp(s.speed / s.topSpeed, 0, 1.1);
     this.gearbox.update(v01, s.throttle, s.slide, dt);
     const { rpm, cut } = this.gearbox;
     const load = s.throttle * (1 - cut * 0.8);
 
     const cycle = (950 + rpm * 6100) / 120; // 엔진이 한 번 도는 주기의 진동수
-    for (const o of this.oscs) to(o.node.frequency, cycle * o.ratio, 0.025);
+    for (const o of this.oscs) to(o.node.frequency, cycle * o.ratio * pitch, 0.025);
     to(this.engineTone.frequency, lerp(220, 750, rpm) + load * lerp(350, 2300, rpm), 0.06);
     to(this.engineGain.gain, lerp(0.1, 0.17, rpm) + load * 0.15, 0.05);
     this.intake.set(now, load * lerp(0.03, 0.1, rpm), lerp(350, 1100, rpm));
@@ -145,7 +155,7 @@ export class Sound {
     const swell = 0.5 + 0.5 * Math.sin(this.time * 0.72 + Math.sin(this.time * 0.19) * 2);
     this.surf.set(now, s.sea * lerp(0.12, 0.42, swell ** 1.6), lerp(330, 900, swell), 0.25);
     to(this.surfPan.pan, clamp(s.seaPan, -1, 1) * 0.75, 0.15);
-    to(this.muffle.frequency, s.underwater ? 320 : this.open, s.underwater ? 0.06 : 0.2);
+    to(this.muffle.frequency, s.underwater ? 320 : s.rate < 1 ? lerp(700, 9000, s.rate) : this.open, s.underwater ? 0.06 : 0.2);
   }
 
   /** 한 번 나는 소리. strength 0..1 */
@@ -212,12 +222,15 @@ export class Sound {
 class Loop {
   private readonly f: BiquadFilterNode;
   private readonly g: GainNode;
+  private readonly speed: AudioParam;
+  private bend = 1;
 
-  constructor(ctx: BaseAudioContext, buffer: AudioBuffer, type: BiquadFilterType, freq: number, q: number, to: AudioNode, rate: number) {
+  constructor(ctx: BaseAudioContext, buffer: AudioBuffer, type: BiquadFilterType, freq: number, q: number, to: AudioNode, private readonly rate: number) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
     src.playbackRate.value = rate;
+    this.speed = src.playbackRate;
     this.f = filter(ctx, type, freq, q);
     this.g = gain(ctx, 0);
     src.connect(this.f).connect(this.g).connect(to);
@@ -226,7 +239,14 @@ class Loop {
 
   set(now: number, level: number, freq: number, t = 0.06): void {
     this.g.gain.setTargetAtTime(level, now, t);
-    this.f.frequency.setTargetAtTime(freq, now, t);
+    this.f.frequency.setTargetAtTime(freq * this.bend, now, t);
+  }
+
+  /** 낮게 늘어진 소리로 바꾼다. 1 이 원래 높이 */
+  pitch(now: number, k: number): void {
+    if (k === this.bend) return;
+    this.bend = k;
+    this.speed.setTargetAtTime(this.rate * k, now, 0.05);
   }
 }
 

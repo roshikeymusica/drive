@@ -1,5 +1,7 @@
 import { lerp } from '../core/math';
+import type { CarState } from '../vehicle/physics';
 import type { Course } from '../world/gen/course';
+import type { Seen } from './driver';
 
 const STEP = 4;
 const BEFORE = 120; // 출발선 뒤로 미리 재 두는 거리
@@ -49,6 +51,15 @@ export class Track {
   aside(s: number, x: number, z: number): number {
     const p = this.course.spot(s, 0);
     return (x - p.x) * Math.cos(p.heading) - (z - p.z) * Math.sin(p.heading);
+  }
+
+  /** 거리 s 에 있는 차가 다른 운전사에게 어떻게 보이는지 */
+  see(s: number, c: CarState, out: Seen = { s: 0, d: 0, v: 0 }): Seen {
+    const p = this.course.spot(s, 0);
+    out.s = s;
+    out.d = (c.x - p.x) * Math.cos(p.heading) - (c.z - p.z) * Math.sin(p.heading);
+    out.v = c.vx * Math.sin(p.heading) + c.vz * Math.cos(p.heading);
+    return out;
   }
 
   /** s 에서 아직 끝나지 않은 첫 급커브의 번호. from 은 지난번 번호라 처음부터 다시 찾지 않는다 */

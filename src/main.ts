@@ -142,6 +142,7 @@ function start(): void {
   addEventListener('pointerdown', wakeAudio);
   // 게임패드 버튼으로는 소리를 허락하지 않는 브라우저가 있다. 잠시 기다려 보고 안 켜졌으면 방법을 알려 준다
   input.onPadPress = () => {
+    play.skip?.();
     wakeAudio();
     if (audio?.state !== 'running') setTimeout(() => { if (audio && audio.state !== 'running' && !document.hidden) soundHint.hidden = false; }, 700);
   };
@@ -191,7 +192,7 @@ function start(): void {
       return true;
     }
     if (play.drive || !play.pick) return false;
-    if (step === -1 || step === 1 || step === 'ok') play.pick(step);
+    if (step !== 'back') play.pick(step === 'left' ? -1 : step === 'right' ? 1 : step);
     return true;
   };
   $('#view').addEventListener('pointerdown', () => {
@@ -200,6 +201,8 @@ function start(): void {
   });
   const focusHint = $('#focus');
   const showFocus = () => { focusHint.hidden = document.hasFocus(); };
+  addEventListener('keydown', (e) => { if (!e.repeat) play.skip?.(); });
+  addEventListener('pointerdown', () => play.skip?.());
   addEventListener('focus', showFocus);
   addEventListener('blur', showFocus);
   showFocus();
@@ -334,7 +337,7 @@ function start(): void {
   let statTimer = 1;
   let sparkTimer = 0;
   let crashTimer = 0;
-  let staged = false;
+  let staged = 0;
   let last = performance.now();
 
   const frame = (now: number) => {
@@ -343,7 +346,9 @@ function start(): void {
     last = now;
     const paused = menu.isOpen;
     input.enabled = play.drive && !paused;
-    const dt = paused ? 0 : real;
+    // 느린 화면은 흐르는 시간만 줄인다. 물리 계산의 간격은 그대로다
+    const rate = play.rate ?? 1;
+    const dt = paused ? 0 : real * rate;
     const pressed = input.read(); // 멈춰 있어도 게임패드 Start 는 읽어야 한다
     const keys = play.control(!play.drive || waiting || paused || sinking !== null ? IDLE : pressed, car);
     const tune = feel();
@@ -382,9 +387,9 @@ function start(): void {
     visual.root.position.set(px, shown.y, pz);
     visual.update(shown, keys.brake > 0 || keys.handbrake, tune, dt);
     const speed = Math.hypot(shown.vx, shown.vz);
-    const view: Frame = { px, y: shown.y, pz, speed, dt };
+    const view: Frame = { x: shown.x, z: shown.z, px, y: shown.y, pz, speed, dt, real: paused ? 0 : real };
     play.update(view);
-    const shot = play.shoot?.(chase.camera, view) ?? false;
+    const shot = play.shoot?.(chase.camera, view) ?? 0;
     if (shot !== staged) {
       // 카메라가 바뀌는 순간이라 이전 장면과 섞이지 않게 한다
       staged = shot;
@@ -417,7 +422,7 @@ function start(): void {
         loading.classList.add('off');
       }
     }
-    pipeline.render(world.scene, chase.camera, [visual.root.matrixWorld, ...fleet.close], dt, tune.motionBlur);
+    pipeline.render(world.scene, chase.camera, [visual.root.matrixWorld, ...fleet.close], view.real, tune.motionBlur);
     if (!waiting && !paused && auto.tick(raw)) pipeline.resize(effectiveQuality(settings), auto.scale);
 
     if (sound) {
@@ -427,7 +432,7 @@ function start(): void {
       sound.update({
         speed, topSpeed: tune.topSpeed, throttle: keys.throttle,
         slide: clamp((Math.abs(shown.slip) - 0.08) / 0.55, 0, 1) * clamp((speed - 3) / 8, 0, 1),
-        paved: shown.paved, grounded: shown.grounded, scrape: shown.scrape, boost: shown.boost > 0 ? 1 : 0,
+        paved: shown.paved, grounded: shown.grounded, scrape: shown.scrape, boost: shown.boost > 0 ? 1 : 0, rate,
         sea, seaPan: -look[0]!, // 바다는 -X 쪽. 카메라 오른쪽 방향과 비교한다
         underwater: sinking !== null && sinking < SINK_MOVE,
       }, dt);

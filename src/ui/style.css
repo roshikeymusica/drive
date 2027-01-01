@@ -62,7 +62,7 @@ thead th { opacity: 0.65; font-size: 13px; }
 #title-note { min-height: 1.5em; }
 #result h1, #result-note { font-variant-numeric: tabular-nums; }
 #result-note { font-size: 24px; }
-.screen :is(p, section) + .picks { margin-top: 22px; }
+.screen :is(p, section, ol) + .picks { margin-top: 22px; }
 .screen button.small { width: fit-content; padding: 7px 14px; border-radius: 9px; }
 .screen button.small b { font-size: 15px; font-weight: 500; }
 #records { margin-top: 20px; text-shadow: 0 1px 8px #0009; }
@@ -72,13 +72,26 @@ thead th { opacity: 0.65; font-size: 13px; }
 #records li { display: flex; gap: 14px; align-items: baseline; margin-top: 4px; font-variant-numeric: tabular-nums; }
 #records b { min-width: 84px; font-size: 20px; font-weight: 600; }
 #records span:last-child { opacity: 0.8; overflow-wrap: anywhere; }
+#standings { width: min(350px, 100%); margin: 18px 0 0; padding: 0; list-style: none; text-shadow: 0 1px 8px #0009; font-variant-numeric: tabular-nums; }
+#standings li { display: grid; grid-template-columns: 48px 1fr auto; padding: 3px 12px; border-radius: 7px; }
+#standings .me { background: #fff4e62e; font-weight: 700; }
+[data-screen=ending] :is(#race-top, #rank) { display: none; }
+[data-screen=ending] #race-notice { top: auto; bottom: 36px; }
+[data-screen=ending] #count { top: 9%; }
+@media (max-height: 640px) {
+  #result #standings { margin-top: 8px; }
+  #result #standings li { padding-block: 0; line-height: 1.45; }
+  #result #standings + .picks { width: fit-content; grid-auto-flow: column; }
+}
 @media (max-height: 760px) {
   .screen { padding-block: 16px; }
   .screen h1 { margin-bottom: 14px; font-size: 54px; }
   .screen .picks { gap: 7px; }
   .screen button { padding: 8px 16px; }
   .screen button b { font-size: 18px; }
-  .screen :is(p, section) + .picks { margin-top: 14px; }
+  .screen :is(p, section, ol) + .picks { margin-top: 14px; }
+  #standings { margin-top: 10px; }
+  #standings li { padding-block: 1px; font-size: 14px; }
   #records { margin-top: 12px; }
 }
 /* 레이스 */

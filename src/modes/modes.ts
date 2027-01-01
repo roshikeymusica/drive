@@ -14,26 +14,27 @@ export interface ModeInfo {
   tag?: string;
 }
 
-// AI Match 는 아직 만드는 중이라, 내 컴퓨터에서 npm run dev 로 열었을 때만 들어갈 수 있다
-const DEV = import.meta.env.DEV;
-
 /** 메인 화면에 나오는 순서 */
 export const MODES: readonly ModeInfo[] = [
   { id: 'free', name: 'Free', about: '노을 지는 길을 마음껏 달려요', ready: true },
   { id: 'time', name: 'Time Match', about: '혼자 달려 내 최고 기록을 깨요', ready: true },
-  { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: DEV, tag: DEV ? '만드는 중' : '준비 중' },
+  { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: true },
   { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: false, tag: '준비 중' },
 ];
 
 export const IDLE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
-/** 한 프레임 동안 모드가 알아야 하는 것. px, pz 는 원점을 뺀 화면용 좌표 */
+/** 한 프레임 동안 모드가 알아야 하는 것. x, z 는 차의 자리, px, pz 는 거기서 원점을 뺀 화면용 좌표 */
 export interface Frame {
+  x: number;
+  z: number;
   px: number;
   y: number;
   pz: number;
   speed: number;
   dt: number;
+  /** 느린 화면에서도 그대로 흐르는 시간. dt 는 그만큼 느려진다 */
+  real: number;
 }
 
 /**
@@ -48,6 +49,8 @@ export interface Play {
   readonly drive: boolean;
   /** 엔진 소리가 나는지 */
   readonly engine: boolean;
+  /** 시간이 흐르는 빠르기. 없으면 1 */
+  readonly rate?: number;
   /** 같이 달리는 상대 차들 */
   readonly rivals?: readonly Rival[];
   enter(): void;
@@ -61,8 +64,10 @@ export interface Play {
   /** 도로로 복귀할 자리. 쓰던 부스트는 이어진다. null 이면 지금은 할 수 없다 */
   respawn?(): Pose | null;
   update(f: Frame): void;
-  /** 카메라를 직접 놓았으면 true. 아니면 차를 따라가는 카메라를 쓴다 */
-  shoot?(camera: THREE.PerspectiveCamera, f: Frame): boolean;
+  /** 카메라를 직접 놓았으면 장면 번호(1부터). 0 이면 차를 따라가는 카메라를 쓴다 */
+  shoot?(camera: THREE.PerspectiveCamera, f: Frame): number;
+  /** 아무 키, 마우스, 게임패드 버튼이나 새로 눌렀을 때 */
+  skip?(): void;
   /** 게임패드로 고르기: 위, 아래, 결정 */
   pick?(step: -1 | 1 | 'ok'): void;
 }

@@ -130,7 +130,10 @@ export class Race {
     }
     // 끝난 뒤에도 남은 차들은 계속 달린다
     if (this.phase !== 'racing') {
-      if (this.phase === 'done') this.time += dt;
+      if (this.phase !== 'done') return;
+      this.time += dt;
+      if (this.gaveUp) this.me.dist = this.course.at(car.x, car.z);
+      else this.me.step(dt, this.time, car, keys);
       return;
     }
     this.time += dt;
@@ -144,7 +147,7 @@ export class Race {
     this.phase = 'done';
   }
 
-  /** 지금 낼 수 있는 입력만 남긴다 */
+  /** 지금 낼 수 있는 입력만 남긴다. 포기한 차는 그 자리에 선다 */
   control(keys: CarInput, car: Pick<CarState, 'forwardSpeed'>): CarInput {
     if (this.phase === 'racing' && this.me.stall === 0) return keys;
     if (this.phase === 'done' && car.forwardSpeed > 3) return { throttle: 0, brake: 1, steer: keys.steer, handbrake: false };

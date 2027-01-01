@@ -68,8 +68,8 @@ export class Title implements Play {
     this.time += dt;
   }
 
-  shoot(camera: THREE.PerspectiveCamera, f: Frame): boolean {
+  shoot(camera: THREE.PerspectiveCamera, f: Frame): number {
     sunsetShot(camera, f, this.time);
-    return true;
+    return 1;
   }
 }

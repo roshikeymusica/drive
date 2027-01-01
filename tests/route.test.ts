@@ -15,13 +15,13 @@ describe('주소로 여는 화면', () => {
     expect(readRoute('?mode=time&seed=abc')).toEqual({ screen: 'play', mode: 'time', seed: 'abc' });
     expect(readRoute('?mode=time')).toEqual({ screen: 'play', mode: 'time', seed: null });
   });
-  it('만드는 중인 AI Match 는 배포판에서 막힌다', async () => {
+  it('AI Match 는 배포판에서도 열린다', async () => {
     expect(readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'play', mode: 'ai', seed: 'abc' });
     vi.stubEnv('DEV', false);
     vi.resetModules();
     const built = await import('../src/modes/route');
     vi.unstubAllEnvs();
-    expect(built.readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'title', soon: 'ai' });
+    expect(built.readRoute('?mode=ai&seed=abc')).toEqual({ screen: 'play', mode: 'ai', seed: 'abc' });
   });
   it('아직 없는 모드의 주소는 메인 화면에서 준비 중이라고 알린다', () => {
     expect(readRoute('?mode=duel&room=x')).toEqual({ screen: 'title', soon: 'duel' });

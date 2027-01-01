@@ -24,7 +24,7 @@ const HANDBRAKE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true }
 /** AI 차들. 화면과 무관해서 그대로 테스트한다. 아무리 멀리 있어도 똑같은 물리로 달린다 */
 export class Field {
   readonly rivals: readonly Rival[];
-  private readonly track: Track;
+  readonly track: Track;
   private readonly keys: CarInput[];
   private readonly slow: number[];
   /** 0번은 플레이어 */
@@ -59,8 +59,8 @@ export class Field {
   step(dt: number, me: CarState): number {
     const { race, rivals, seen, t, ground } = this;
     const go = race.phase === 'racing' || race.phase === 'done';
-    this.look(seen[0]!, race.me, me);
-    rivals.forEach((r, i) => this.look(seen[i + 1]!, r.racer, r.car));
+    this.track.see(race.me.dist, me, seen[0]);
+    rivals.forEach((r, i) => this.track.see(r.racer.dist, r.car, seen[i + 1]));
 
     rivals.forEach((r, i) => {
       Object.assign(r.before, r.car);
@@ -80,11 +80,9 @@ export class Field {
     return this.collide(me);
   }
 
-  private look(out: Seen, racer: Racer, c: CarState): void {
-    const p = this.track.course.spot(racer.dist, 0);
-    out.s = racer.dist;
-    out.d = (c.x - p.x) * Math.cos(p.heading) - (c.z - p.z) * Math.sin(p.heading);
-    out.v = c.vx * Math.sin(p.heading) + c.vz * Math.cos(p.heading);
+  /** 그 근처를 달리는 상대 차들 */
+  near(s: number): Seen[] {
+    return this.seen.filter((o, i) => i > 0 && Math.abs(o.s - s) < 160);
   }
 
   /** 막히거나 거꾸로 선 차는 플레이어의 R 과 같은 규칙으로 복귀한다 */
