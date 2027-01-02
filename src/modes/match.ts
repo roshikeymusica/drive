@@ -410,7 +410,7 @@ export abstract class Match implements Play {
         const text = this.resultText(race)[0];
         this.count.classList.toggle('long', text.length > 6);
         this.flash(this.count, text);
-        this.notice.textContent = '아무 키나 누르면 넘어가요';
+        this.notice.textContent = document.body.dataset.touch === undefined ? '아무 키나 누르면 넘어가요' : '화면을 누르면 넘어가요';
       }
       this.done += real;
       this.pace = approach(this.pace, SLOW, real * 5);

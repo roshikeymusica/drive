@@ -1,3 +1,4 @@
+import type { TouchControls } from '../ui/touch';
 import type { CarInput } from '../vehicle/physics';
 import { clamp } from './math';
 
@@ -14,7 +15,7 @@ export type PadStep = -1 | 1 | 'left' | 'right' | 'ok' | 'back';
 const REPEAT_AFTER = 420;
 const REPEAT_EVERY = 110;
 
-/** 키보드와 게임패드를 하나의 운전 입력으로 합친다. */
+/** 키보드, 게임패드, 터치를 하나의 운전 입력으로 합친다. */
 export class Input {
   private readonly keys = new Set<string>();
   private padReset = false;
@@ -37,13 +38,15 @@ export class Input {
   onReset: () => void = () => {};
   onTogglePanel: () => void = () => {};
 
-  constructor() {
+  constructor(private readonly touch: TouchControls) {
+    touch.onReset = () => { if (this.enabled) this.onReset(); };
     // e.code 는 키의 위치라서 한글 입력 상태에서도 똑같이 동작한다.
     addEventListener('keydown', (e) => {
       if (!this.enabled || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (DRIVE_KEYS.has(e.code)) {
         e.preventDefault();
         this.keys.add(e.code);
+        touch.active = false;
       }
       if (e.repeat) return;
       if (e.code.startsWith('Shift')) this.boostTap = true;
@@ -71,10 +74,23 @@ export class Input {
     let boost = down('ShiftLeft', 'ShiftRight') || this.boostTap;
     this.boostTap = false;
 
+    if (!this.enabled) this.touch.release();
+    const touch = this.touch.read();
+    if (touch) {
+      throttle = Math.max(throttle, touch.throttle);
+      brake = Math.max(brake, touch.brake);
+      if (steer === 0) steer = touch.steer;
+      handbrake ||= touch.handbrake;
+      boost ||= !!touch.boost;
+    }
+
     const pad = this.gamepad();
     if (pad) {
       const count = pad.buttons.filter((b) => b.value > 0.5).length;
-      if (count > this.padDown) this.onPadPress();
+      if (count > this.padDown) {
+        this.touch.active = false;
+        this.onPadPress();
+      }
       this.padDown = count;
       const menu = !!pad.buttons[9]?.pressed; // Start
       // 메뉴가 없는 화면에서는 Start 도 결정 버튼이다

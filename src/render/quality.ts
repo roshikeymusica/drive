@@ -23,8 +23,9 @@ export const QUALITY: Record<QualityName, Quality> = {
   high: { label: '높음', maxPixelRatio: 2, msaa: 4, shadows: true, shadowSize: 4096, shadowRange: 140, ssao: true, motionBlur: true, grassRange: 100, grassAmount: 1, rain: 2600, modelDetail: 1 },
 };
 
-/** 처음 열었을 때 그래픽카드 이름을 보고 고른다 */
-export function guessQuality(gl: WebGLRenderingContext | WebGL2RenderingContext): QualityName {
+/** 처음 열었을 때 그래픽카드 이름을 보고 고른다. 휴대폰과 태블릿은 낮음으로 시작한다 */
+export function guessQuality(gl: WebGLRenderingContext | WebGL2RenderingContext, mobile = false): QualityName {
+  if (mobile) return 'low';
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   if (/RTX|RX [6-9]\d{3}|Apple M\d/i.test(name)) return 'high';

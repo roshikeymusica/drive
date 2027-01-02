@@ -34,7 +34,7 @@ export abstract class Versus extends Match {
       run: () => { this.level = level; this.start(); },
     }));
     const first = this.first();
-    this.ui.openReady(this.title, `${this.about}. R 로 복귀하면 1초 동안 시동이 꺼져요`,
+    this.ui.openReady(this.title, `${this.about}. 도로로 복귀하면 1초 동안 시동이 꺼져요`,
       [...first, ...starts, ...this.more()], null, first.length + ORDER.indexOf(this.level));
   }
 

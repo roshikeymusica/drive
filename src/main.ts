@@ -3,6 +3,7 @@ import { Sound } from './audio/sound';
 import { defaultTuning } from './config/tuning';
 import { FixedStep } from './core/fixedStep';
 import { Input } from './core/input';
+import { TouchControls } from './ui/touch';
 import { DEG, clamp, smoothstep } from './core/math';
 import { RenderOrigin } from './core/origin';
 import { seedFromText } from './core/random';
@@ -54,9 +55,9 @@ function start(): void {
   const stock = defaultTuning();
   /** 지금 쓰는 조작감. 레이스에서는 모두 같은 조건이 되게 기본값으로 고정한다 */
   const feel = () => (play.match ? stock : tuning);
-  const settings = loadSettings(() => guessQuality(renderer.getContext()));
+  const settings = loadSettings(() => guessQuality(renderer.getContext(), matchMedia('(hover: none) and (pointer: coarse)').matches));
   const panel = new DebugPanel(tuning);
-  const input = new Input();
+  const input = new Input(new TouchControls());
   const clock = new FixedStep();
   const origin = new RenderOrigin();
   const route = readRoute(location.search);
@@ -147,6 +148,7 @@ function start(): void {
   };
   addEventListener('keydown', wakeAudio);
   addEventListener('pointerdown', wakeAudio);
+  addEventListener('pointerup', wakeAudio); // 휴대폰은 손을 뗄 때 허락한다
   // 게임패드 버튼으로는 소리를 허락하지 않는 브라우저가 있다. 잠시 기다려 보고 안 켜졌으면 방법을 알려 준다
   input.onPadPress = () => {
     play.skip?.();

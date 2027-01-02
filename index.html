@@ -2,9 +2,9 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Drive</title>
-    <meta name="claude:search" content="브라우저에서 달리는 3D 드라이브 게임. 키보드나 게임패드로 차를 몰고 드리프트하며 노을 지는 길을 달린다. 자유 주행, 기록 재기, AI 11대와의 레이스, 친구와의 일대일 대결이 있다. Arcade driving game, racing, multiplayer, drift, sunset." />
+    <meta name="claude:search" content="브라우저에서 달리는 3D 드라이브 게임. 키보드, 게임패드, 터치로 차를 몰고 드리프트하며 노을 지는 길을 달린다. 자유 주행, 기록 재기, AI 11대와의 레이스, 친구와의 일대일 대결이 있다. Arcade driving game, racing, multiplayer, drift, sunset." />
     <link rel="stylesheet" href="/src/ui/style.css" />
     <script>
       // 브라우저가 기억해 둔 예전 페이지로 열렸으면 새 버전으로 다시 연다. 예전 게임 파일이 이미 지워졌어도 되게 여기 둔다
@@ -26,11 +26,21 @@
     <canvas id="view"></canvas>
     <div id="speed"><b>0</b><span>km/h</span></div>
     <div id="help">
-      <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 또는 방향키로 운전</p>
-      <p><kbd>Space</kbd> 꺾으면서 누르면 드리프트</p>
-      <p class="match-only"><kbd>Shift</kbd> 드리프트로 바를 가득 채우면 부스트</p>
-      <p><kbd>R</kbd> 도로로 복귀</p>
-      <p><kbd>Esc</kbd> 메뉴</p>
+      <p class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 또는 방향키로 운전</p>
+      <p class="keys"><kbd>Space</kbd> 꺾으면서 누르면 드리프트</p>
+      <p class="match-only keys"><kbd>Shift</kbd> 드리프트로 바를 가득 채우면 부스트</p>
+      <p class="keys"><kbd>R</kbd> 도로로 복귀</p>
+      <p class="keys"><kbd>Esc</kbd> 메뉴</p>
+      <p class="touch">가속은 저절로 돼요. 왼쪽을 좌우로 밀어 핸들을 꺾어요</p>
+      <p class="touch">꺾으면서 드리프트를 눌러요</p>
+      <p class="touch portrait">가로로 돌리면 길이 더 넓게 보여요</p>
+    </div>
+    <div id="touch">
+      <div id="touch-steer"><div id="touch-track"><i id="touch-knob"></i></div></div>
+      <button id="touch-reset" type="button" tabindex="-1">도로로 복귀</button>
+      <div data-hold="boost">부스트</div>
+      <div data-hold="brake">브레이크</div>
+      <div data-hold="drift">드리프트</div>
     </div>
     <div id="race" hidden>
       <div id="race-top"><span id="race-left"></span><b id="race-time"></b>
@@ -79,18 +89,18 @@
         <section>
           <h2>조작법</h2>
           <table>
-            <thead><tr><th></th><th>키보드</th><th>게임패드</th></tr></thead>
+            <thead><tr><th></th><th class="keys">키보드</th><th class="keys">게임패드</th><th class="touch">터치</th></tr></thead>
             <tbody>
-              <tr><th>가속 / 브레이크, 후진</th><td>W / S, ↑ / ↓</td><td>RT / LT</td></tr>
-              <tr><th>핸들</th><td>A / D, ← / →</td><td>왼쪽 스틱</td></tr>
-              <tr><th>드리프트</th><td>꺾으면서 Space</td><td>A 또는 RB</td></tr>
-              <tr><th>부스트 (Free 제외)</th><td>바가 가득 차면 Shift</td><td>X</td></tr>
-              <tr><th>도로로 복귀</th><td>R</td><td>Y</td></tr>
-              <tr><th>메뉴</th><td>Esc</td><td>Start</td></tr>
-              <tr><th>메뉴에서 고르기</th><td>Tab, Enter</td><td>십자 키나 왼쪽 스틱, A / B 로 닫기</td></tr>
+              <tr><th>가속 / 브레이크, 후진</th><td class="keys">W / S, ↑ / ↓</td><td class="keys">RT / LT</td><td class="touch">가속은 자동 / 브레이크 버튼</td></tr>
+              <tr><th>핸들</th><td class="keys">A / D, ← / →</td><td class="keys">왼쪽 스틱</td><td class="touch">화면 왼쪽을 좌우로 밀기</td></tr>
+              <tr><th>드리프트</th><td class="keys">꺾으면서 Space</td><td class="keys">A 또는 RB</td><td class="touch">꺾으면서 드리프트 버튼</td></tr>
+              <tr><th>부스트 (Free 제외)</th><td class="keys">바가 가득 차면 Shift</td><td class="keys">X</td><td class="touch">바가 가득 차면 부스트 버튼</td></tr>
+              <tr><th>도로로 복귀</th><td class="keys">R</td><td class="keys">Y</td><td class="touch">도로로 복귀 버튼</td></tr>
+              <tr><th>메뉴</th><td class="keys">Esc</td><td class="keys">Start</td><td class="touch">메뉴 버튼</td></tr>
+              <tr><th>메뉴에서 고르기</th><td class="keys">Tab, Enter</td><td class="keys">십자 키나 왼쪽 스틱, A / B 로 닫기</td><td class="touch">누르기</td></tr>
             </tbody>
           </table>
-          <button id="menu-tuning" type="button">조작감 세부 조절 <kbd>`</kbd></button>
+          <button id="menu-tuning" type="button">조작감 세부 조절 <kbd class="keys">`</kbd></button>
         </section>
       </div>
     </dialog>
@@ -100,7 +110,7 @@
       <h1>Drive</h1>
       <div class="picks"></div>
       <p id="title-note" role="status"></p>
-      <p><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 시작</p>
+      <p class="keys"><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 시작</p>
     </main>
     <main id="ready" class="screen" hidden>
       <h1></h1>
@@ -117,17 +127,17 @@
         <ol></ol>
       </section>
       <div class="picks"></div>
-      <p><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 결정</p>
+      <p class="keys"><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 결정</p>
     </main>
     <main id="result" class="screen" hidden>
       <h1></h1>
       <p id="result-note"></p>
       <ol id="standings" aria-label="순위" hidden></ol>
       <div class="picks"></div>
-      <p><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 결정</p>
+      <p class="keys"><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 결정</p>
     </main>
     <div id="focus" hidden>화면을 클릭하면 조작할 수 있어요</div>
-    <div id="sound-hint" role="status" hidden>소리를 켜려면 키보드나 마우스를 한 번 눌러 주세요</div>
+    <div id="sound-hint" role="status" hidden>소리를 켜려면 키보드나 마우스, 화면을 한 번 눌러 주세요</div>
     <div id="error" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

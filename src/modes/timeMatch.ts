@@ -18,7 +18,7 @@ export class TimeMatch extends Match {
     const best = this.records.load();
     const choices = this.readyChoices();
     if (best.length) choices.push({ name: '최고 기록 모두 삭제', small: true, run: () => this.askClear() });
-    this.ui.openReady('Time Match', '결승선까지 약 10km, 내 최고 기록을 깨 보세요. R 로 복귀하면 1초 동안 시동이 꺼져요', choices, best);
+    this.ui.openReady('Time Match', '결승선까지 약 10km, 내 최고 기록을 깨 보세요. 도로로 복귀하면 1초 동안 시동이 꺼져요', choices, best);
   }
 
   private askClear(): void {

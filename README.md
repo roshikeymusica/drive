@@ -12,7 +12,9 @@
 | 메뉴 (시드, 그래픽, 소리) | Esc | Start |
 | 조작감 패널 | ` | |
 
-**[roshikey.com/drive](https://roshikey.com/drive/)** 에서 바로 할 수 있다. (PC 브라우저)
+**[roshikey.com/drive](https://roshikey.com/drive/)** 에서 바로 할 수 있다.
+
+휴대폰과 태블릿에서는 화면을 만져서 달린다. 가속은 저절로 되고, 왼쪽을 좌우로 밀어 핸들을 꺾고, 오른쪽의 드리프트, 브레이크, 부스트 버튼을 누른다. 가로로 드는 것이 좋다. 코드는 `src/ui/touch.ts` 에 있다.
 
 ## 모드
 
