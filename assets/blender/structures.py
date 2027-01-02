@@ -8,7 +8,7 @@
 import os
 import sys
 import numpy as np
-from surf import Mesh, lathe, rbox, sweep, unit
+from surf import Mesh, rbox, sweep, unit
 import structure_tex as T
 
 L = 0  # 세밀함: 0 가까이, 1 중간, 2 멀리
@@ -137,7 +137,6 @@ def sheet(rows, out, strip, tint=WHITE, uv=None, scale=1.0, sharp=35, loose=True
         du = np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1); dv = np.linalg.norm(np.diff(P, axis=1), axis=2).mean(0)
         U, V = np.meshgrid(np.concatenate([[0], np.cumsum(du)]), np.concatenate([[0], np.cumsum(dv)]), indexing='ij'); uv = np.stack([U, V], -1)
     uv = np.asarray(uv, float)
-    vs, ns, ts = [], [], []
     q = np.stack([P[:-1, :-1], P[1:, :-1], P[1:, 1:], P[:-1, 1:]], 2); tq = np.stack([uv[:-1, :-1], uv[1:, :-1], uv[1:, 1:], uv[:-1, 1:]], 2)
     fn = unit(np.cross(q[:, :, 2] - q[:, :, 0], q[:, :, 3] - q[:, :, 1]))
     face = np.asarray(out(q.mean(2).reshape(-1, 3)), float).reshape(fn.shape)
@@ -185,7 +184,6 @@ def round_(profile, seg, strip, tint=WHITE, sharp=35, scale=1.0):
     R = max(p[:, 1].max(), .05); run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
     wm = T.STRIPS[strip][3]; turn = max(1, round(2 * np.pi * R * scale / wm)) * wm / scale if 2 * np.pi * R * scale > wm * .5 else 2 * np.pi * R
     U, V = np.meshgrid(a / (2 * np.pi) * turn, run + (p[0, 0] if p[0, 0] > -50 else 0), indexing='ij')
-    mid = np.array([0, p[:, 0].mean(), 0])
     d = unit(np.diff(p, axis=0))
     def out(q):
         rad = np.stack([q[:, 0], 0 * q[:, 0], q[:, 2]], 1); rad = unit(rad); nr = np.stack([d[:, 0], -d[:, 1]], 1); nn = np.tile(nr, (seg, 1)); return rad * nn[:, :1] + np.array([0, 1, 0]) * nn[:, 1:]
@@ -217,7 +215,7 @@ def bore():
     zs = np.linspace(0, 8, (5, 3, 2)[L])
     out.append(sheet([[(x, y, z) for x, y in line] for z in zs], inward, 'concrete', (.80, .78, .74), loose=False))
     if L < 2:  # 8m 마다 두르는 갈비뼈
-        rib = arch_line(n, -.16); z0, z1 = 7.72, 8.0
+        rib = arch_line(n, -.16)
         for z2, z3 in ((0, .28), (7.72, 8.0)):
             out.append(sheet([[(x, y, z) for x, y in rib] for z in (z2, z3)], inward, 'concrete', (.70, .69, .66)))
         for z, s in ((.28, 1), (7.72, -1)):
@@ -381,7 +379,7 @@ def lamp(x, y, z, face):
 def roof(w, d, y, h, over=.45, hip=0.0, tint=WHITE, axis='x'):
     """기와지붕. w 는 용마루 방향 길이, hip 은 양 끝이 안으로 기운 정도(0 이면 박공)"""
     X, Z = w / 2 + over, d / 2 + over; drop = h * over / (d / 2); R = X - hip * (d / 2 + over)
-    yb, yt = y - drop, y + h; out = []; slope = np.hypot(Z, yt - yb); n = (6, 3, 2)[L]
+    yb, yt = y - drop, y + h; out = []; n = (6, 3, 2)[L]
     def slab(a, b, c, e, outward):  # a,b 처마 양 끝, c,e 용마루 양 끝
         t = np.linspace(0, 1, n); a, b, c, e = (np.array(q, float) for q in (a, b, c, e)); u0 = unit(b - a); sl = unit(np.cross(np.cross(u0, (c - a)), u0))
         rows = [[(a + (b - a) * i) * (1 - j) + (c + (e - c) * i) * j for j in t] for i in t]
@@ -457,7 +455,7 @@ def house_c():
     """낮은 흰 집: 평지붕과 옥상 난간벽, 나무 퍼걸러"""
     w, d = 12, 7.2; c = (1.08, 1.05, 1.0); o = [box((w + .14, 2.9, d + .14), (0, -2.5, 0), 'stone', WHITE, .05), box((w, 3.35, d), (0, .4, 0), 'plaster', c, .06), box((4.6, 2.5, 4.4), (-3.5, 3.7, -1.2), 'plaster', c, .06)]
     for a, b in (((w, .55, .28), (0, 3.75, d / 2 - .14)), ((w, .55, .28), (0, 3.75, -d / 2 + .14)), ((.28, .55, d - .55), (w / 2 - .14, 3.75, 0)), ((.28, .55, d - .55), (-w / 2 + .14, 3.75, 0))): o.append(box(a, b, 'plaster', c, .05))
-    o += [box((4.9, .2, 4.7), (-3.5, 6.2, -1.2), 'concrete', (1.7, 1.66, 1.55), .03, 3), window(-3.5, 4.5, 1.6, 1.1, 1.0, 'z', 'win_lit', False), door(-4.2 + 3, 3.8, -1.15 + 0, 'x', .95, 2.05) if False else window(1.2, 4.5, 1.2, 1.1, -1.2, 'x', 'win_lit', False)]
+    o += [box((4.9, .2, 4.7), (-3.5, 6.2, -1.2), 'concrete', (1.7, 1.66, 1.55), .03, 3), window(-3.5, 4.5, 1.6, 1.1, 1.0, 'z', 'win_lit', False), window(1.2, 4.5, 1.2, 1.1, -1.2, 'x', 'win_lit', False)]
     o += [door(.4, .45, 3.6, 'z', 1.05), lamp(-.5, 2.3, 3.6, 'z'), window(-3.6, .95, 2.5, 1.6, 3.6, 'z', 'win_lit', False), window(3.4, 1.0, 1.3, 1.45, 3.6, 'z', 'win_lit'), window(-3.4, 1.0, 1.3, 1.45, 3.6, '-z', 'win_dark'), window(.2, .95, 2.2, 1.6, 3.6, '-z', 'win_lit', False), window(3.8, 1.0, 1.3, 1.45, 3.6, '-z', 'win_shut', False)]
     for f in ('x', '-x'): o += [window(-1.6, 1.0, 1.2, 1.45, 6.0, f, 'win_lit'), window(1.6, 1.0, 1.2, 1.45, 6.0, f, 'win_dark')]
     o += [box((12.0, 2.45, 2.5), (0, -2.1, 4.8), 'stone', (1.05, 1, .95), .04)]

@@ -4,7 +4,6 @@
 ORM 그림의 R 은 스스로 빛나는 정도를 거꾸로 적은 값(1 이면 빛나지 않음)이다.
 """
 import os
-import sys
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter

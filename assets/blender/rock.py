@@ -119,7 +119,6 @@ def cliff(name, step=.085):
     ax = [lo[i] + np.arange(shape[i]) * step for i in range(3)]
     x, y, z = np.meshgrid(*ax, indexing='ij')
     big = fractal(r, shape, size, 4.5, 3)
-    bed = y + x * tilt + .22 * big
     wx, wy = x + .45 * big + .2 * fractal(r, shape, size, 1.4, 2), y + x * tilt + .35 * big
     # 지층을 따라 옆으로 긴 덩이들이 들쭉날쭉 튀어나온다. 큰 덩이, 작은 덩이
     a, e = facets(r, (wx, wy, z), 1.9, .20, .50, (1.5, .80, 1.3))

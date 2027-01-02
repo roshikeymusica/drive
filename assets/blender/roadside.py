@@ -196,7 +196,7 @@ def rail_end(far=False, post=True):
     prof = prof[:k]
     n = 4 if far else 12
     t = np.linspace(0, 1, n + 1)
-    path, heads, s0 = [], [], 0
+    path, heads = [], []
     a0 = np.clip((t - .35) / .65, 0, 1) * np.pi * 1.02
     R = .15
     x, z = 0., 0.
@@ -332,7 +332,7 @@ def pole(far=False):
         ring = r(y) + .008
         a = np.linspace(np.pi, 0, 9)
         parts.append(steel(sweep([(-ring, 0, -.17), *[(ring * np.cos(q), 0, ring * np.sin(q)) for q in a], (ring, 0, -.17)], .008, 5).moved(0, y)))
-        parts += [bolt(x * ring, y, -.1725, 'z', .016, .016, 1 if False else -1) for x in (-1, 1)]
+        parts += [bolt(x * ring, y, -.1725, 'z', .016, .016, -1) for x in (-1, 1)]
     for x in (-.62, .62):  # 완금을 받치는 가새
         q = np.array([(x, ARM_Y - .03, -.155), (x * .10, ARM_Y - .62, -.085)])
         parts.append(steel(sweep(np.linspace(q[0], q[1], 2), .014, 4)))

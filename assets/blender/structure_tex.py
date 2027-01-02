@@ -82,9 +82,7 @@ def tile(h, w):
     u = xx / w * cols; cidx = np.floor(u); fu = u - cidx
     jit = rng.uniform(-1, 1, (rows, cols, 3))
     j = jit[r.astype(int), cidx.astype(int)]
-    arc = np.sin(np.pi * fu) ** .7  # 볼록한 기와, 그 사이가 골
-    wave = np.where(fu < .62, np.sin(np.pi * fu / .62), -.55 * np.sin(np.pi * (fu - .62) / .38))
-    lip = step(.86, 1, fv)  # 아랫단이 윗단 밑에서 나온다
+    wave = np.where(fu < .62, np.sin(np.pi * fu / .62), -.55 * np.sin(np.pi * (fu - .62) / .38))  # 볼록한 기와, 그 사이가 골
     hgt = 11 * wave + 9 * fv + j[..., 2] * 1.4
     edge = np.exp(-((1 - fv) / .045) ** 2) + np.exp(-(fv / .07) ** 2) * .8
     base = np.array([.34, .125, .06]) * (1 + .22 * j[..., :1]) + np.array([.06, .05, .03]) * np.clip(j[..., 1:2], 0, 1)

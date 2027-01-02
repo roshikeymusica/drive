@@ -129,7 +129,7 @@ def plate(p):
 
 def black_lower(p):
     """앞 입술, 옆 치마, 뒤 디퓨저: 도장하지 않은 검은 부분"""
-    x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
+    y, z = p[:, 1], p[:, 2]
     line = .185 + .0 * z
     line = np.where(z < -1.6, .185 + .165 * step01(-1.72, -2.02, z), line)
     line = np.where(z > 1.75, .185 - .0 * z, line)
