@@ -16,6 +16,8 @@ export interface SoundState {
   boost: number;
   /** 파도가 가까운 정도 0..1, 들리는 쪽 -1(왼)..1(오른) */
   sea: number;
+  /** 빗소리 0..1 */
+  rain: number;
   seaPan: number;
   underwater: boolean;
   /** 시간이 흐르는 빠르기. 느려지면 모든 소리가 낮아진다 */
@@ -46,6 +48,7 @@ export class Sound {
   private readonly jet: Loop;
   private readonly jetLow: Loop;
   private readonly surf: Loop;
+  private readonly rain: Loop;
   private readonly surfPan: StereoPannerNode;
   private time = 0;
   private readonly loops: Loop[] = [];
@@ -107,6 +110,7 @@ export class Sound {
     this.surfPan = ctx.createStereoPanner();
     this.surfPan.connect(this.ambienceBus);
     this.surf = loop('lowpass', 520, 0.3, this.surfPan, 0.6);
+    this.rain = loop('bandpass', 3400, 0.35, this.ambienceBus, 1.3);
   }
 
   setVolumes(v: Volumes): void {
@@ -154,6 +158,7 @@ export class Sound {
     // 파도: 밀려왔다 빠지는 리듬
     const swell = 0.5 + 0.5 * Math.sin(this.time * 0.72 + Math.sin(this.time * 0.19) * 2);
     this.surf.set(now, s.sea * lerp(0.12, 0.42, swell ** 1.6), lerp(330, 900, swell), 0.25);
+    this.rain.set(now, s.rain * 0.3, 3400, 0.3);
     to(this.surfPan.pan, clamp(s.seaPan, -1, 1) * 0.75, 0.15);
     to(this.muffle.frequency, s.underwater ? 320 : s.rate < 1 ? lerp(700, 9000, s.rate) : this.open, s.underwater ? 0.06 : 0.2);
   }

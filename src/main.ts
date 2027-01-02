@@ -8,6 +8,7 @@ import { RenderOrigin } from './core/origin';
 import { seedFromText } from './core/random';
 import { Burst } from './fx/burst';
 import { BoostFx } from './fx/boostFx';
+import { Rain } from './fx/rain';
 import { TireFx } from './fx/tireFx';
 import { AiMatch } from './modes/aiMatch';
 import { DuelMatch } from './modes/duelMatch';
@@ -89,8 +90,9 @@ function start(): void {
   const tires = new TireFx();
   const burst = new Burst();
   const boostFx = new BoostFx();
+  const rain = new Rain();
   const fleet = new Fleet();
-  world.scene.add(visual.root, tires.group, burst.points, boostFx.group, fleet.group);
+  world.scene.add(visual.root, tires.group, burst.points, boostFx.group, fleet.group, rain.lines);
 
   // 물리 상태 둘(직전, 현재)과 그 사이를 이은 화면용 하나
   let car = createCar();
@@ -116,6 +118,7 @@ function start(): void {
   const applyGraphics = () => {
     auto.reset();
     world.setQuality(effectiveQuality(settings));
+    rain.setAmount(effectiveQuality(settings).rain);
     resize();
   };
   addEventListener('resize', resize);
@@ -441,6 +444,7 @@ function start(): void {
       sparkTimer %= 1;
     }
     burst.update(dt);
+    rain.update(world.raining, room?.dark ?? 0, center, dt);
     world.wreckage.update(dt, (x, z) => ground.height(x, z, car.y));
     world.update(center.x, center.z, cx, center.y, cz, chase.camera, real, play.ahead);
     if (waiting) {
@@ -452,7 +456,9 @@ function start(): void {
         play.ready?.();
       }
     }
-    pipeline.render(world.scene, chase.camera, [visual.root.matrixWorld, ...fleet.close], view.real, tune.motionBlur);
+    const cars = [visual.root.matrixWorld, ...fleet.close];
+    world.lights.update(chase.camera, origin.x, origin.z, cars);
+    pipeline.render(world.scene, chase.camera, cars, view.real, tune.motionBlur);
     if (!waiting && !paused && auto.tick(raw)) pipeline.resize(effectiveQuality(settings), auto.scale);
 
     if (sound) {
@@ -463,7 +469,7 @@ function start(): void {
         speed, topSpeed: tune.topSpeed, throttle: focus ? (focus.braking ? 0 : 0.8) : keys.throttle,
         slide: clamp((Math.abs(center.slip) - 0.08) / 0.55, 0, 1) * clamp((speed - 3) / 8, 0, 1),
         paved: center.paved, grounded: center.grounded, scrape: center.scrape, boost: center.boost > 0 ? 1 : 0, rate,
-        sea, seaPan: -look[0]!, // 바다는 -X 쪽. 카메라 오른쪽 방향과 비교한다
+        sea, rain: world.raining ? 1 - 0.85 * (room?.dark ?? 0) : 0, seaPan: -look[0]!, // 바다는 -X 쪽. 카메라 오른쪽 방향과 비교한다
         underwater: sinking !== null && sinking < SINK_MOVE,
       }, dt);
     }

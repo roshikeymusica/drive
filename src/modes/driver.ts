@@ -5,6 +5,7 @@ import { DEG, clamp, lerp, wrapAngle } from '../core/math';
 import { BoostPlan } from './boostPlan';
 import { hash } from '../core/random';
 import type { CarInput, CarState } from '../vehicle/physics';
+import { SKIES } from '../world/gen/weather';
 import type { Racer } from './race';
 import type { Track } from './track';
 
@@ -44,6 +45,10 @@ export class Driver {
   /** 지금 레이싱 라인을 따라가는 정도 0..1. 주변에 차가 있으면 차로로 돌아간다 */
   private racing = 0;
   private readonly plan: BoostPlan;
+  /** 이 날씨의 조작감과, 드리프트로 커브를 돌 때 쓰는 접지. 물리와 같은 비율로 줄인다 */
+  private readonly t: Tuning;
+  private readonly slide: number;
+  private readonly grip: number;
   /** 부스트를 쓸 수 있는데 아직 안 쓰고 있는 시간. 음수면 이번 기회는 놓친다 */
   private wait = 0;
   private decided = -1;
@@ -53,7 +58,7 @@ export class Driver {
 
   constructor(
     private readonly seed: number, private readonly id: number, private readonly level: Level,
-    private readonly track: Track, private readonly t: Tuning, d: number,
+    private readonly track: Track, t: Tuning, d: number,
   ) {
     const { skill, slip } = LEVELS[level];
     const r = (salt: number) => hash(seed, id, salt, 901);
@@ -64,7 +69,11 @@ export class Driver {
       slip: lerp(slip[0], slip[1], r(4)),
     };
     this.line = this.goal = d;
-    this.plan = new BoostPlan(track, t, LEVELS[level].slide * this.is.skill, LEVELS[level].drift, LEVELS[level].racingLine);
+    const { grip } = SKIES[track.course.road.weather.sky];
+    this.grip = grip;
+    this.t = { ...t, corneringGrip: t.corneringGrip * grip, driftTurn: t.driftTurn * grip };
+    this.slide = LEVELS[level].slide * grip;
+    this.plan = new BoostPlan(track, this.t, this.slide * this.is.skill, LEVELS[level].drift * grip, LEVELS[level].racingLine);
   }
 
   /** 복귀한 뒤에는 그 자리의 차로부터 다시 시작한다 */
@@ -107,11 +116,12 @@ export class Driver {
     const sliding = car.driftAmount > 0.5 || this.entering > 0;
     const turnNow = bend(me.s + v * 0.2);
     const turnSoon = bend(me.s + v * 0.7);
-    const { drift, slide } = LEVELS[this.level];
+    const { drift } = LEVELS[this.level];
     const side = Math.sign(turnNow);
     // 거의 다 찼으면 완만한 커브에서도 마저 채운다. 가득 찼거나 쓰는 중이면 더 모을 수 없으니, 빨리 도는 데 필요한 급커브에서만 미끄러진다
     const full = car.boost > 0.6 || racer.boost.charge >= 1;
-    const need = full ? Math.max(drift, SHARP) : racer.boost.charge > 0.7 ? Math.min(drift, MILD) : drift;
+    // 접지가 줄면 커브를 그만큼 살살 도니, 드리프트를 시작하는 기준도 같이 낮춘다
+    const need = this.grip * (full ? Math.max(drift, SHARP) : racer.boost.charge > 0.7 ? Math.min(drift, MILD) : drift);
     if (!car.drifting && this.entering <= 0 && turnSoon * side * v * v > need * 0.8 && !beside && !hazard && car.paved && car.scrape === 0
       && v > RACE.boost.minSpeed && Math.abs(turnNow) * v * v > need) this.entering = 0.5;
     if (this.entering > 0) this.entering = car.drifting && Math.abs(car.slip) > 9 * DEG ? 0 : this.entering - dt;
@@ -145,7 +155,7 @@ export class Driver {
     // ---- 속도: 앞쪽 커브마다, 거기서 낼 수 있는 속도로 지금부터 줄일 수 있는지 본다
     let limit = Infinity;
     // 드리프트하면 그냥 돌 때보다 빠르게 돌 수 있다. 미끄러질 수 없을 때는 그만큼 줄인다
-    const grip = (beside || hazard ? t.corneringGrip : slide) * this.is.skill;
+    const grip = (beside || hazard ? t.corneringGrip : this.slide) * this.is.skill;
     // 가끔 커브를 잘못 보고 조금 빠르게 들어간다
     const wrong = hash(this.seed, this.id, this.corner, 902) < this.is.slip ? 1.35 : 1;
     for (let a = 0; a < 230; a += 10) {

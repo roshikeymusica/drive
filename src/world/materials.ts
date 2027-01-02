@@ -156,18 +156,18 @@ export function groundMaterial(tunnel = false): THREE.Material {
         w = mix(w, normalize(up + rockBump * 0.85), steep * uSlopeOn);
         normal = normalize((viewMatrix * vec4(w, 0.0)).xyz);
       }`,
-    rough: 'roughnessFactor = mix(roughnessFactor, 0.35, (1.0 - smoothstep(0.2, 1.6, vPos.y)));', // 젖은 물가
+    rough: 'roughnessFactor = mix(roughnessFactor, 0.35, (1.0 - smoothstep(0.2, 1.6, vPos.y))) - 0.25 * uWet;\ndiffuseColor.rgb *= 1.0 - 0.3 * uWet;', // 젖은 물가와 비에 젖은 땅
     finish: /* glsl */ `
       if (vPos.y < 3.0) {
         // 물속: 깊을수록 물 색에 잠긴다. 밀려왔다 빠지는 거품이 물가를 따라 움직인다
         float depth = max(-vPos.y, 0.0);
-        outgoingLight = mix(${DEEP_WATER} + vec3(0.0, 0.05, 0.05) * exp(-depth * 0.5), outgoingLight, exp(-depth * 0.9));
+        outgoingLight = mix(${DEEP_WATER} + uDim * vec3(0.0, 0.05, 0.05) * exp(-depth * 0.5), outgoingLight, exp(-depth * 0.9));
         float swell = sin(uTime * 0.55 + texture2D(uNoise, vPos.xz * 0.004).b * 14.0);
         float reach = 0.25 + swell * 0.45;
         float lace = texture2D(uNoise, vPos.xz * 0.05 + uTime * 0.006).a * 0.6 + texture2D(uNoise, vPos.xz * 0.17 - uTime * 0.01).a * 0.5;
         float foam = smoothstep(reach + 0.15, reach - 0.1, vPos.y) * smoothstep(-3.2, -0.1, vPos.y);
         foam *= smoothstep(0.72 - foam * 0.4, 0.95 - foam * 0.3, lace + 0.15);
-        outgoingLight = mix(outgoingLight, uSunLight * 0.11 + vec3(0.16, 0.15, 0.2), foam * 0.85);
+        outgoingLight = mix(outgoingLight, uSunLight * 0.11 + uDim * vec3(0.16, 0.15, 0.2), foam * 0.85);
       }`,
   });
 }
@@ -228,13 +228,16 @@ export function roadMaterial(tunnel = false): THREE.Material {
       float chipped = 0.55 + 0.45 * smoothstep(0.25, 0.5, grain);
       road = mix(road, vec3(0.78, 0.50, 0.12), center * thin * chipped);
       road = mix(road, vec3(0.70, 0.67, 0.62), edge * thin * chipped);
-      diffuseColor.rgb = road;`,
-    rough: 'roughnessFactor = mix(mix(0.86, 0.95 - 0.25 * grain, uAsphaltOn), 0.6, track * 0.8) - 0.08 * worn;',
+      // 비에 젖은 길은 어둡고, 군데군데 물이 고여 하늘이 비친다
+      float wet = uWet${tunnel ? ' * (1.0 - vCover.x)' : ''};
+      float pool = wet * smoothstep(0.45, 0.75, wnoise(vPos.xz, 0.11) * 0.6 + worn * 0.4);
+      diffuseColor.rgb = road * (1.0 - 0.42 * wet);`,
+    rough: 'roughnessFactor = mix(mix(0.86, 0.95 - 0.25 * grain, uAsphaltOn), 0.6, track * 0.8) - 0.08 * worn;\nroughnessFactor = mix(roughnessFactor, mix(0.4, 0.1, pool), wet);',
     bump: /* glsl */ `
       {
         vec2 b = (texture2D(uNoise, vPos.xz * 0.9).rg - 0.5) * 0.22 + (texture2D(uNoise, vPos.xz * 0.06).rg - 0.5) * 0.05;
         vec2 k = (texture2D(uAsphaltNormal, tile).rg * 2.0 - 1.0) * vec2(1.0, -1.0);
-        b = mix(b, b * 0.3 - k * 0.9, uAsphaltOn);
+        b = mix(b, b * 0.3 - k * 0.9, uAsphaltOn) * (1.0 - wet * mix(0.55, 0.95, pool));
         normal = normalize(normal + (viewMatrix * vec4(-b.x, 0.0, -b.y, 0.0)).xyz);
       }`,
   });

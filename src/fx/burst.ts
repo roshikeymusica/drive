@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash } from '../core/random';
+import { shared } from '../world/atmosphere';
 
 const COUNT = 900;
 
@@ -39,7 +40,7 @@ export class Burst {
       g.setAttribute(name, new THREE.BufferAttribute(arr, 3).setUsage(THREE.DynamicDrawUsage));
     }
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: this.uniforms,
+      transparent: true, depthWrite: false, uniforms: { ...this.uniforms, uDim: shared.uDim },
       vertexShader: `attribute vec3 color; attribute vec3 shape; uniform float uScale; varying vec3 vColor; varying vec2 vShape;
         void main() {
           vColor = color; vShape = shape.yz;
@@ -47,14 +48,14 @@ export class Burst {
           gl_Position = shape.y > 0.0 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
           gl_PointSize = max(1.5, uScale * shape.x / max(-mv.z, 0.4));
         }`,
-      fragmentShader: `varying vec3 vColor; varying vec2 vShape;
+      fragmentShader: `varying vec3 vColor; varying vec2 vShape; uniform float uDim;
         void main() {
           vec2 p = gl_PointCoord - 0.5;
           float round_ = smoothstep(0.5, 0.15, length(p)) * 0.7;
           float flake = step(abs(p.x + p.y * 0.6), 0.2) * step(abs(p.y), 0.42);
           float a = mix(flake, round_, vShape.y) * smoothstep(0.0, 0.35, vShape.x);
           if (a < 0.02) discard;
-          gl_FragColor = vec4(vColor, a);
+          gl_FragColor = vec4(vColor * (vColor.r > 2.0 ? 1.0 : max(uDim, 0.12)), a); // 불꽃은 스스로 빛난다
         }`,
     }));
     this.points.frustumCulled = false;

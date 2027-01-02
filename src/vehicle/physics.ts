@@ -38,6 +38,8 @@ export interface Ground {
   rail(x: number, z: number, y?: number): RailHit | null;
   /** 차가 뜨는 언덕에서 땅이 아래로 굽은 정도(1/m). 다른 곳은 0 */
   crest?(z: number): number;
+  /** 접지 배율. 비가 오면 1 보다 작다 */
+  readonly grip?: number;
 }
 const FLAT: Ground = { height: () => 0, paved: () => true, rail: () => null };
 
@@ -172,10 +174,11 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number, gro
   const slip = speed > 0.05 ? Math.atan2(-left * sign, Math.abs(forward)) : 0;
   const safeSpeed = Math.max(speed, 3);
   const maxSlip = t.driftAngle * DEG;
-  const gripLimit = (t.corneringGrip * 1.6) / safeSpeed + 0.5;
+  const wet = ground.grip ?? 1;
+  const gripLimit = (t.corneringGrip * wet * 1.6) / safeSpeed + 0.5;
   const gripTurn = clamp(slip * t.gripAlign, -gripLimit, gripLimit);
   const driftTurn = clamp(
-    ((Math.sin(slip) / Math.sin(maxSlip)) * t.driftTurn) / safeSpeed,
+    ((Math.sin(slip) / Math.sin(maxSlip)) * t.driftTurn * wet) / safeSpeed,
     -t.maxYawRate, t.maxYawRate,
   );
   const pathTurn = lerp(gripTurn, driftTurn, drift) * grip;
@@ -186,7 +189,7 @@ export function stepCar(c: CarState, input: CarInput, t: Tuning, dt: number, gro
 
   // 5) 차체 회전
   const bicycle = (Math.abs(forward) / WHEELBASE) * Math.tan(t.steerLowAngle * DEG);
-  const gripYaw = c.steer * sign * Math.min(bicycle, (t.corneringGrip * grip) / safeSpeed, t.maxYawRate);
+  const gripYaw = c.steer * sign * Math.min(bicycle, (t.corneringGrip * wet * grip) / safeSpeed, t.maxYawRate);
   const powered = input.handbrake ? 1 : lerp(t.driftCoastAngle, 1, input.throttle);
   const targetSlip = c.steer * maxSlip * powered;
   const driftYaw = clamp(pathTurn + (targetSlip - slip) * t.driftSpring, -t.maxYawRate * 2, t.maxYawRate * 2);

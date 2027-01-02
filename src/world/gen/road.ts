@@ -4,6 +4,7 @@ import { hash, noise1, stream } from '../../core/random';
 import { mapStyle, pickSection, type MapStyle, type SectionKind } from './mapStyle';
 import { SEGMENT, borderAt } from './segments';
 import { depthIn, junctionAt, junctionNear, smax } from './sites';
+import { weatherOf, type Weather } from './weather';
 
 /**
  * 시드로 만드는 해안도로.
@@ -218,11 +219,13 @@ export class Road {
   private readonly borders = new Map<number, number>();
 
   readonly style: MapStyle;
+  readonly weather: Weather;
   /** 레이스 코스를 몇 번째로 뽑은 것을 쓰는지 */
   private take: number | null = null;
 
   constructor(readonly seed: number, readonly walled = false) {
     this.style = mapStyle(seed);
+    this.weather = weatherOf(seed);
   }
 
   /** 구간 k 가 시작하는 z */

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LOOK } from '../config/look';
 import type { Quality } from '../render/quality';
-import { SUN_DIR, SUN_LIGHT, bakeSky, shared } from './atmosphere';
+import { SUN_DIR, SUN_LIGHT, setWeather, shared } from './atmosphere';
 import { ChunkManager } from './chunkManager';
 import { GrassField } from './grass';
 import { setLeafSmoothing, setOrigin, setRoadTextures, setSlopeTextures, setSlopeDetail } from './materials';
@@ -13,6 +13,8 @@ import { Structures } from './structures';
 import { Wreckage } from './wreckage';
 import { Sea } from './sea';
 import { Sky } from './sky';
+import { NightLights } from './nightLights';
+import { weatherOf, type Weather } from './gen/weather';
 
 /** 화면에 보이는 세상 전부: 청크, 풀, 하늘, 바다, 해 */
 export class CoastWorld {
@@ -27,21 +29,20 @@ export class CoastWorld {
   private readonly sky = new Sky();
   private readonly sea = new Sea();
   private readonly forward = new THREE.Vector3();
-  private readonly right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
-  private readonly up = new THREE.Vector3().crossVectors(SUN_DIR, this.right);
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  private baked: THREE.WebGLRenderTarget | null = null;
+  private weather: Weather | null = null;
+  readonly lights = new NightLights();
   private range = 75;
   private readonly props = createProps();
 
-  constructor(renderer: THREE.WebGLRenderer, seed: number) {
-    bakeSky(renderer);
+  constructor(private readonly renderer: THREE.WebGLRenderer, seed: number) {
     this.scene.fog = new THREE.Fog(0xffffff); // 켜져 있다는 표시일 뿐, 실제 계산은 atmosphere.ts
-    this.scene.environment = this.sky.bakeEnvironment(renderer);
     this.scene.environmentIntensity = LOOK.envIntensity;
-    this.scene.add(this.sky.mesh, this.sea.group);
+    this.scene.add(this.sea.group);
 
-    const power = Math.max(SUN_LIGHT.r, SUN_LIGHT.g, SUN_LIGHT.b);
-    this.sun.color.copy(SUN_LIGHT).multiplyScalar(1 / power);
-    this.sun.intensity = power;
+    this.setWeather(weatherOf(seed));
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.07;
@@ -52,7 +53,28 @@ export class CoastWorld {
     this.wreckage = new Wreckage(props);
     this.grass = new GrassField(seed);
     this.structures = new Structures(seed);
+    this.lights.set(new Terrain(seed));
     this.scene.add(this.structures.root, this.chunks.root, this.chunks.scatter.root, this.grass.root, this.wreckage.group, this.lines.root);
+  }
+
+  /** 시간대와 날씨. 같으면 하늘을 다시 굽지 않는다 */
+  private setWeather(next: Weather): void {
+    if (this.weather?.time === next.time && this.weather.sky === next.sky) return;
+    this.weather = next;
+    setWeather(this.renderer, next);
+    this.baked?.dispose();
+    this.baked = this.sky.bakeEnvironment(this.renderer);
+    this.scene.environment = this.baked.texture;
+    this.scene.add(this.sky.mesh); // 굽는 동안 빠져 있었다
+    const power = Math.max(SUN_LIGHT.r, SUN_LIGHT.g, SUN_LIGHT.b);
+    this.sun.color.copy(SUN_LIGHT).multiplyScalar(1 / power);
+    this.sun.intensity = power;
+    this.right.set(0, 1, 0).cross(SUN_DIR).normalize();
+    this.up.crossVectors(SUN_DIR, this.right);
+  }
+
+  get raining(): boolean {
+    return this.weather?.sky === 'rain';
   }
 
   /** 도로 시설과 포장을 진짜 모델로 바꾼다 */
@@ -102,7 +124,10 @@ export class CoastWorld {
     this.broken.clear();
     this.wreckage.clear();
     this.chunks.setSeed(seed, walled);
-    this.lines.set(walled ? new Terrain(seed, true) : null);
+    const terrain = new Terrain(seed, walled);
+    this.setWeather(terrain.road.weather);
+    this.lights.set(terrain);
+    this.lines.set(walled ? terrain : null);
     this.grass.setSeed(seed);
     this.structures.setSeed(seed);
   }

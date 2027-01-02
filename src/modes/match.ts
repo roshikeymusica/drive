@@ -5,7 +5,8 @@ import { seedFromText } from '../core/random';
 import { Picker, type Choice } from '../ui/picker';
 import type { CarInput, CarState, Ground } from '../vehicle/physics';
 import type { Course, Pose } from '../world/gen/course';
-import type { MapStyle } from '../world/gen/mapStyle';
+import type { Road } from '../world/gen/road';
+import { SKIES, TIMES } from '../world/gen/weather';
 import { Autopilot } from './autopilot';
 import type { Rival, Rivals } from './field';
 import { FinishCam } from './finishCam';
@@ -61,11 +62,17 @@ export class MatchUi {
     this.ready.show(choices, at);
   }
 
-  /** 이번 맵의 성격 */
-  map({ name, about }: MapStyle): void {
-    const label = document.createElement('b');
-    label.textContent = name;
-    $('#ready-map').replaceChildren(label, about);
+  /** 이번 맵의 성격과 시간대, 날씨 */
+  map({ style, weather }: Road): void {
+    const sky = SKIES[weather.sky];
+    const line = (name: string, about: string) => {
+      const row = document.createElement('span');
+      const label = document.createElement('b');
+      label.textContent = name;
+      row.append(label, about);
+      return row;
+    };
+    $('#ready-map').replaceChildren(line(style.name, style.about), line(`${TIMES[weather.time].name} · ${sky.name}`, sky.note));
   }
   showMap(shown: boolean): void {
     $('#ready-map').hidden = !shown;
@@ -239,7 +246,7 @@ export abstract class Match implements Play {
     this.clear();
     this.seed = seed;
     this.ground = ground;
-    this.ui.map(course.road.style);
+    this.ui.map(course.road);
     this.lineUp(course);
     this.restart();
     this.time = 0;

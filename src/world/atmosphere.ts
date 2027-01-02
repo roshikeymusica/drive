@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { LOOK } from '../config/look';
+import { LOOK, SKY_LOOK, TIME_LOOK } from '../config/look';
 import { DEG } from '../core/math';
 import { createNoiseTexture } from '../render/noiseTexture';
+import type { Weather } from './gen/weather';
 import { LAMP_X, LAMP_Y } from './gen/width';
 
 /**
@@ -10,33 +11,31 @@ import { LAMP_X, LAMP_Y } from './gen/width';
  */
 const R_GROUND = 6360e3;
 const R_TOP = 6460e3;
-const RAYLEIGH = [5.8e-6, 13.5e-6, 33.1e-6].map((v) => v * LOOK.redness) as [number, number, number];
-const MIE = 6e-6 * LOOK.haze;
-const OZONE = [0.65e-6, 1.88e-6, 0.085e-6].map((v) => v * LOOK.ozone) as [number, number, number];
+/** 공기의 성질. 시간대마다 다르다 */
+const air = { rayleigh: new THREE.Vector3(), mie: 0, ozone: new THREE.Vector3(), power: 0 };
 
-export const SUN_DIR = new THREE.Vector3(
-  Math.sin(LOOK.sunAzimuth * DEG) * Math.cos(LOOK.sunElevation * DEG),
-  Math.sin(LOOK.sunElevation * DEG),
-  Math.cos(LOOK.sunAzimuth * DEG) * Math.cos(LOOK.sunElevation * DEG),
-);
-
+export const SUN_DIR = new THREE.Vector3();
 /** 땅까지 도달한 햇빛 색 */
-export const SUN_LIGHT = (() => {
+export const SUN_LIGHT = new THREE.Color();
+
+function sunLight(): void {
   const sum = [0, 0, 0];
   const mu = SUN_DIR.y;
   const r0 = R_GROUND + 50;
   const length = -r0 * mu + Math.sqrt(r0 * r0 * (mu * mu - 1) + R_TOP * R_TOP);
   const n = 200;
+  const rayleigh = air.rayleigh.toArray();
+  const ozones = air.ozone.toArray();
   for (let i = 0; i < n; i++) {
     const t = ((i + 0.5) / n) * length;
     const h = Math.sqrt(r0 * r0 + t * t + 2 * r0 * mu * t) - R_GROUND;
     const ozone = Math.max(0, 1 - Math.abs(h - 25000) / 15000);
     for (let c = 0; c < 3; c++) {
-      sum[c]! += (RAYLEIGH[c]! * Math.exp(-h / 8000) + MIE * 1.1 * Math.exp(-h / 1200) + OZONE[c]! * ozone) * (length / n);
+      sum[c]! += (rayleigh[c]! * Math.exp(-h / 8000) + air.mie * 1.1 * Math.exp(-h / 1200) + ozones[c]! * ozone) * (length / n);
     }
   }
-  return new THREE.Color(...(sum.map((v) => Math.exp(-v) * LOOK.sunPower) as [number, number, number]));
-})();
+  SUN_LIGHT.setRGB(...(sum.map((v) => Math.exp(-v) * air.power) as [number, number, number]));
+}
 
 /** 여러 셰이더가 같이 쓰는 값 */
 export const shared = {
@@ -44,18 +43,56 @@ export const shared = {
   uNoise: { value: createNoiseTexture() },
   uSunDir: { value: SUN_DIR },
   uSunLight: { value: SUN_LIGHT },
-  uFog: { value: new THREE.Vector3(LOOK.fogDensity, LOOK.seaFogDensity, LOOK.seaFogHeight) },
+  uFog: { value: new THREE.Vector3() },
   uTime: { value: 0 },
+  /** 하늘을 덮은 안개나 비구름의 색과 덮은 정도 */
+  uVeil: { value: new THREE.Vector4() },
+  uDim: { value: 1 },
+  uWet: { value: 0 },
 };
+
+/** 밤에 길을 비추는 빛. 자리는 화면 좌표다 */
+export const LAMPS = 8;
+export const HEADS = 4;
+const spots = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
+export const night = {
+  uNight: { value: 0 },
+  /** 가로등의 자리와 밝기 */
+  uLamps: { value: spots(LAMPS) },
+  uLampCount: { value: 0 },
+  /** 전조등의 자리와 차가 보는 방향 */
+  uHeads: { value: spots(HEADS) },
+  uHeadCount: { value: 0 },
+};
+
+/** 시간대와 날씨에 맞게 빛과 안개를 바꾼다. 하늘색 그림도 다시 그린다 */
+export function setWeather(renderer: THREE.WebGLRenderer, { time, sky }: Weather): void {
+  const t = TIME_LOOK[time];
+  const s = SKY_LOOK[sky];
+  air.rayleigh.set(5.8e-6, 13.5e-6, 33.1e-6).multiplyScalar(t.redness);
+  air.ozone.set(0.65e-6, 1.88e-6, 0.085e-6).multiplyScalar(t.ozone);
+  air.mie = 6e-6 * t.haze;
+  air.power = t.power;
+  SUN_DIR.setFromSphericalCoords(1, (90 - t.elevation) * DEG, LOOK.sunAzimuth * DEG);
+  sunLight();
+  SUN_LIGHT.multiplyScalar(s.sun);
+  shared.uFog.value.set(s.fog, s.seaFog, LOOK.seaFogHeight);
+  shared.uVeil.value.set(t.veil[0] * s.shade, t.veil[1] * s.shade, t.veil[2] * s.shade, s.veil);
+  shared.uDim.value = t.dim * (sky === 'clear' ? 1 : 0.6);
+  shared.uWet.value = s.wet;
+  night.uNight.value = t.night;
+  bakeSky(renderer);
+}
 
 /** 하늘색 읽기와 안개. amount: 안개 농도 배율, edge: 1이면 맵 끝을 안개로 완전히 가린다 */
 export const ATMOSPHERE_GLSL = /* glsl */ `
   uniform sampler2D uSkyLut; uniform sampler2D uNoise;
   uniform vec3 uSunDir; uniform vec3 uSunLight; uniform vec3 uFog; uniform float uTime;
+  uniform vec4 uVeil; uniform float uDim; uniform float uWet;
   vec3 skyColor(vec3 d) {
     float e = asin(clamp(d.y, 0.0, 1.0));
     float a = acos(clamp(dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz)), -1.0, 1.0));
-    return texture2D(uSkyLut, vec2(a / 3.14159265, sqrt(e / 1.5707963))).rgb;
+    return mix(texture2D(uSkyLut, vec2(a / 3.14159265, sqrt(e / 1.5707963))).rgb, uVeil.rgb * (0.9 + 0.3 * d.y), uVeil.a);
   }
   vec3 applyFog(vec3 color, vec3 viewPos, float amount, float edge) {
     vec3 w = (vec4(viewPos, 0.0) * viewMatrix).xyz;
@@ -70,10 +107,55 @@ export const ATMOSPHERE_GLSL = /* glsl */ `
   }
 `;
 
+/**
+ * 밤의 가로등과 전조등. Three.js 의 조명을 늘리면 모든 재질이 무거워져서, 필요한 만큼만 직접 계산한다.
+ * 멀리까지 길이 보이도록 진짜보다 천천히 어두워진다.
+ */
+const NIGHT_GLSL = /* glsl */ `
+  uniform float uNight; uniform vec4 uLamps[${LAMPS}]; uniform vec4 uHeads[${HEADS}]; uniform int uLampCount; uniform int uHeadCount;
+  /** p: 화면 좌표, n: 표면이 보는 방향, r: 거울처럼 비치는 방향, shine: 젖어서 비치는 정도 */
+  vec3 nightLights(vec3 p, vec3 n, vec3 r, float shine) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < uLampCount; i++) {
+      vec3 l = uLamps[i].xyz - p;
+      float dd = dot(l, l);
+      if (dd > 1600.0) continue;
+      l *= inversesqrt(dd);
+      float fade = 1.0 - dd / 1600.0;
+      float down = smoothstep(0.0, 0.5, l.y);
+      sum += vec3(1.0, 0.66, 0.34) * uLamps[i].w * fade * fade * down * (max(dot(n, l), 0.0) * 420.0 / (dd + 45.0) + shine * 9.0 * pow(max(dot(r, l), 0.0), 90.0));
+    }
+    for (int i = 0; i < uHeadCount; i++) {
+      vec3 l = p - uHeads[i].xyz;
+      float far = max(length(l), 0.5);
+      l /= far;
+      vec2 dir = vec2(sin(uHeads[i].w), cos(uHeads[i].w));
+      float ahead = dot(normalize(l.xz + 1e-5), dir);
+      if (ahead < 0.6) continue;
+      float beam = smoothstep(0.78, 0.985, ahead) * (1.0 - smoothstep(0.03, 0.16, l.y));
+      // 길바닥은 빛을 거의 눕혀서 받지만, 그래도 보이게 바닥에 닿는 빛을 늘려 준다
+      float face = 0.3 + 0.7 * max(dot(n, -l), 0.0);
+      sum += vec3(1.0, 0.93, 0.8) * beam * face * smoothstep(0.5, 9.0, far) * 9.0 * (1.0 + 1.3 * uVeil.a) / (1.0 + far * far / 4200.0);
+    }
+    return sum;
+  }
+`;
+const NIGHT_LIT = /* glsl */ `
+  #ifdef STANDARD
+    if (uNight > 0.0) {
+      vec3 away = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+      vec3 facing = (vec4(normal, 0.0) * viewMatrix).xyz;
+      float shine = uWet * (1.0 - roughnessFactor);
+      vec3 glow = nightLights(away + cameraPosition, facing, reflect(normalize(away), facing), shine);
+      reflectedLight.directDiffuse += diffuseColor.rgb * glow;
+    }
+  #endif`;
+THREE.ShaderChunk.lights_fragment_end += NIGHT_LIT;
+
 // Three.js 기본 재질이 쓰는 안개 코드를 위의 안개로 바꿔 끼운다
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vFogView;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvFogView = mvPosition.xyz;\n#endif';
-THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\nvarying vec3 vFogView;\n#endif\n${ATMOSPHERE_GLSL}`;
+THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\nvarying vec3 vFogView;\n#endif\n${ATMOSPHERE_GLSL}${NIGHT_GLSL}`;
 THREE.ShaderChunk.fog_fragment = '#ifdef USE_FOG\ngl_FragColor.rgb = applyFog(gl_FragColor.rgb, vFogView, 1.0, 1.0);\n#endif';
 
 /** 기본 재질은 모두 이걸 한 번 거쳐야 새 안개가 제대로 보인다 */
@@ -83,7 +165,7 @@ export function inAir<M extends THREE.Material>(mat: M): M {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = function (shader, renderer) {
     prev.call(this, shader, renderer);
-    Object.assign(shader.uniforms, shared);
+    Object.assign(shader.uniforms, shared, night);
   };
   return mat;
 }
@@ -154,18 +236,16 @@ export function inAirAll(root: THREE.Object3D): void {
   });
 }
 
-const vec3 = (v: readonly number[]) => `vec3(${v.map((n) => n.toExponential(4)).join(', ')})`;
-
+let skyTarget: THREE.WebGLRenderTarget | null = null;
 /** 하늘색 그림을 한 번 그린다 */
-export function bakeSky(renderer: THREE.WebGLRenderer): void {
-  const target = new THREE.WebGLRenderTarget(384, 192, { type: THREE.HalfFloatType, depthBuffer: false });
+function bakeSky(renderer: THREE.WebGLRenderer): void {
+  const target = skyTarget ??= new THREE.WebGLRenderTarget(384, 192, { type: THREE.HalfFloatType, depthBuffer: false });
   const material = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { uSun: { value: SUN_DIR } },
+    uniforms: { uSun: { value: SUN_DIR }, BR: { value: air.rayleigh }, BO: { value: air.ozone }, BM: { value: air.mie }, uPower: { value: air.power } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
-      varying vec2 vUv; uniform vec3 uSun;
-      const vec3 BR = ${vec3(RAYLEIGH)}; const vec3 BO = ${vec3(OZONE)}; const float BM = ${MIE.toExponential(4)};
+      varying vec2 vUv; uniform vec3 uSun; uniform vec3 BR; uniform vec3 BO; uniform float BM; uniform float uPower;
       const float RG = ${R_GROUND.toExponential(6)}; const float RT = ${R_TOP.toExponential(6)};
       vec3 density(float h) { return vec3(exp(-h / 8000.0), exp(-h / 1200.0), max(0.0, 1.0 - abs(h - 25000.0) / 15000.0)); }
       float toTop(vec3 p, vec3 d) { float b = dot(p, d); return -b + sqrt(max(0.0, b * b - dot(p, p) + RT * RT)); }
@@ -199,7 +279,7 @@ export function bakeSky(renderer: THREE.WebGLRenderer): void {
         float g = 0.78;
         float pr = 0.0596831 * (1.0 + mu * mu);
         float pm = 0.1193662 * ((1.0 - g * g) * (1.0 + mu * mu)) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
-        gl_FragColor = vec4(${LOOK.sunPower.toFixed(2)} * (ray * BR * pr + mie * BM * pm + multi * 0.045), 1.0);
+        gl_FragColor = vec4(uPower * (ray * BR * pr + mie * BM * pm + multi * 0.045), 1.0);
       }`,
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);

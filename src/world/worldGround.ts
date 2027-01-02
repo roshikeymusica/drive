@@ -4,6 +4,7 @@ import { CHUNK, LOD_CELLS } from './gen/chunk';
 import { bankOf, type RoadHit } from './gen/road';
 import { daylight, depthIn } from './gen/sites';
 import { Terrain } from './gen/terrain';
+import { SKIES } from './gen/weather';
 import { BRIDGE_WALL, CROWN, INSIDE_HALF, LANE, LOT_EDGE, PAVED_HALF, RAIL_D, SHOULDER, TUNNEL_WALL, WALK } from './gen/width';
 
 const STEP = CHUNK / LOD_CELLS[0];
@@ -15,10 +16,12 @@ const CAR_HALF = 0.95;
  */
 export class WorldGround implements Ground {
   readonly terrain: Terrain;
+  readonly grip: number;
   private readonly corners = new Map<string, number>();
 
   constructor(seed: number, walled = false) {
     this.terrain = new Terrain(seed, walled);
+    this.grip = SKIES[this.terrain.road.weather.sky].grip;
   }
 
   private corner(i: number, j: number): number {

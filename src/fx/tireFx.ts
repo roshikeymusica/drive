@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shared } from '../world/atmosphere';
 import { clamp } from '../core/math';
 import { hash } from '../core/random';
 import type { CarState } from '../vehicle/physics';
@@ -46,7 +47,7 @@ export class TireFx {
     pg.setAttribute('position', new THREE.BufferAttribute(this.puffPos, 3).setUsage(THREE.DynamicDrawUsage));
     pg.setAttribute('life', new THREE.BufferAttribute(this.puffLife, 1).setUsage(THREE.DynamicDrawUsage));
     this.smoke = new THREE.Points(pg, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: this.smokeUniforms,
+      transparent: true, depthWrite: false, uniforms: { ...this.smokeUniforms, uDim: shared.uDim },
       vertexShader: `attribute float life; uniform float uScale; varying float vLife;
         void main() {
           vLife = life;
@@ -54,11 +55,11 @@ export class TireFx {
           gl_Position = life > 0.0 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
           gl_PointSize = uScale * mix(3.4, 0.5, life) / max(-mv.z, 0.5);
         }`,
-      fragmentShader: `varying float vLife;
+      fragmentShader: `varying float vLife; uniform float uDim;
         void main() {
           float d = length(gl_PointCoord - 0.5) * 2.0;
           float a = smoothstep(1.0, 0.0, d); a *= a * vLife * smoothstep(1.0, 0.85, vLife) * 0.34;
-          gl_FragColor = vec4(mix(vec3(0.30, 0.24, 0.28), vec3(1.05, 0.66, 0.42), 1.0 - gl_PointCoord.y), a);
+          gl_FragColor = vec4(max(uDim, 0.12) * mix(vec3(0.30, 0.24, 0.28), vec3(1.05, 0.66, 0.42), 1.0 - gl_PointCoord.y), a);
         }`,
     }));
     this.skid.frustumCulled = this.smoke.frustumCulled = false;

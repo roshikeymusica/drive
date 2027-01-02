@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ATMOSPHERE_GLSL, shared } from './atmosphere';
 
 /** 깊은 물 색. 물속 땅이 깊어질수록 이 색이 된다(ground 재질과 같이 쓴다) */
-export const DEEP_WATER = 'vec3(0.022, 0.050, 0.062)';
+export const DEEP_WATER = '(vec3(0.022, 0.050, 0.062) * uDim)';
 
 /**
  * 바다는 두 겹이다. 아래 겹은 깊은 물 색, 위 겹은 하늘 반사와 햇빛 반짝임.
@@ -64,7 +64,7 @@ export class Sea {
           color += uSunLight * min(spec, 30.0) * max(n.y, 0.0) * 0.55;
           // 물 안에서 올라오는 옅은 청록빛
           float crest = clamp(s.x * uSunDir.x + s.y * uSunDir.z, 0.0, 1.0);
-          color += vec3(0.01, 0.045, 0.045) * (0.5 + crest * 4.0) * (1.0 - fresnel);
+          color += vec3(0.01, 0.045, 0.045) * uDim * (0.5 + crest * 4.0) * (1.0 - fresnel);
           float alpha = mix(0.38, 1.0, fresnel);
           vec3 fogged = applyFog(color, vView, 0.45, 0.0) - applyFog(vec3(0.0), vView, 0.45, 0.0) * (1.0 - alpha);
           gl_FragColor = vec4(fogged, alpha);
