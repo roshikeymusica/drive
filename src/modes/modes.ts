@@ -16,7 +16,7 @@ export interface ModeInfo {
 
 /** 메인 화면에 나오는 순서 */
 export const MODES: readonly ModeInfo[] = [
-  { id: 'free', name: 'Free', about: '노을 지는 길을 마음껏 달려요', ready: true },
+  { id: 'free', name: 'Free', about: '새로운 길을 마음껏 달려요', ready: true },
   { id: 'time', name: 'Time Match', about: '혼자 달려 내 최고 기록을 깨요', ready: true },
   { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: true },
   { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: true },

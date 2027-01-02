@@ -1,6 +1,8 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
+import { RACE } from '../../config/race';
 import { hash, noise1, stream } from '../../core/random';
-import { depthIn, junctionNear } from './sites';
+import { mapStyle, pickSection, type MapStyle, type SectionKind } from './mapStyle';
+import { depthIn, junctionNear, smax } from './sites';
 
 /**
  * 시드로 만드는 해안도로.
@@ -18,9 +20,34 @@ const STEP = 4; // 길을 이루는 점 사이 거리
 const RAIL_GROUP = 8; // 가드레일은 이만큼씩 묶어서 켜고 끈다
 const START_STRAIGHT = 120;
 
+/** 다리 때문에 길을 내려도 바다 위로 이만큼은 남긴다 */
+const LOWEST = 7;
+
 const RAD = Math.PI / 180;
 
-type SectionKind = 'straight' | 'gentle' | 'medium' | 's' | 'drift';
+/** 이보다 급하게 굽은 곳이 있으면 급커브로 친다 (1/반지름 m) */
+const SHARP = 1 / 260;
+/** 급커브의 들머리와 끝으로 치는 곳 */
+const EDGE = 1 / 420;
+/** 레이스 코스가 지나가는 구간들(0부터) */
+const COURSE_SEGMENTS = Math.ceil(RACE.finish[1] / SEGMENT);
+/** 급커브가 모자란 코스를 다시 뽑아 보는 횟수 */
+const TAKES = 60;
+
+/** 곡률을 늘어놓은 것에서 한쪽으로 굽은 급커브를 찾는다. from 부터 to 앞까지의 번호 */
+export function sharpCorners(bend: ArrayLike<number>, sharp = SHARP): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  for (let i = 0; i < bend.length; i++) {
+    const side = Math.sign(bend[i]!);
+    if (Math.abs(bend[i]!) < EDGE) continue;
+    const from = i;
+    let most = 0;
+    while (i < bend.length && bend[i]! * side >= EDGE) most = Math.max(most, Math.abs(bend[i++]!));
+    if (most >= sharp) out.push({ from, to: i });
+    i--;
+  }
+  return out;
+}
 
 /** 서서히 굽었다가 서서히 풀리는 한 번의 커브 (각도가 0이면 직선) */
 interface Piece {
@@ -75,14 +102,6 @@ function section(kind: SectionKind, side: number, rnd: () => number): Piece[] {
   }
 }
 
-function pickKind(r: number): SectionKind {
-  if (r < 0.16) return 'straight';
-  if (r < 0.42) return 'gentle';
-  if (r < 0.68) return 'medium';
-  if (r < 0.86) return 's';
-  return 'drift';
-}
-
 /** 조각들을 따라 걸으며 지나간 거리를 잰다. emit 은 점마다 불린다. */
 function walk(pieces: Piece[], steps: number, emit?: (i: number, x: number, z: number) => void): { x: number; z: number } {
   const total = pieces.reduce((n, p) => n + p.len, 0);
@@ -134,6 +153,15 @@ export interface RoadHit {
   curvature: number;
 }
 
+/** 이 구간에서 출발선과 결승선 사이에 있는 급커브의 길이. 길을 재는 자리가 조금 달라도 모자라지 않게 깐깐하게 센다 */
+function sharpLength(seg: RoadSegment): number {
+  let sum = 0;
+  for (const { from, to } of sharpCorners(seg.curvature, SHARP * 1.03)) {
+    for (let i = from + 1; i < to - 1; i++) if (seg.z[i]! > RACE.start && seg.z[i]! < RACE.finish[0]) sum += seg.s[i + 1]! - seg.s[i]!;
+  }
+  return sum;
+}
+
 /** 커브에서 안쪽으로 기우는 정도(1m 옆으로 갈 때 높이 변화) */
 export const bankOf = (curvature: number) => clamp(curvature * 6, -0.07, 0.07);
 
@@ -144,7 +172,13 @@ export class Road {
   private readonly rails = new Map<number, Uint8Array>();
   private readonly lifts = new Map<number, number>();
 
-  constructor(readonly seed: number, readonly walled = false) {}
+  readonly style: MapStyle;
+  /** 레이스 코스를 몇 번째로 뽑은 것을 쓰는지 */
+  private take: number | null = null;
+
+  constructor(readonly seed: number, readonly walled = false) {
+    this.style = mapStyle(seed);
+  }
 
   /** 길의 높이. z 만으로 정해진다 */
   elevation(z: number): number {
@@ -158,11 +192,12 @@ export class Road {
       if (this.lifts.size > 200) this.lifts.clear();
       this.lifts.set(k, lift);
     }
-    return lift ? y + lift * (1 - smoothstep(60, 1150, Math.abs(z - k * SEGMENT - 30))) : y;
+    return smax(lift ? y + lift * (1 - smoothstep(60, 1150, Math.abs(z - k * SEGMENT - 30))) : y, LOWEST, 4);
   }
 
   private hills(z: number): number {
-    return 11 + 44 * noise1(this.seed, z / 1100, 11) + 5 * noise1(this.seed, z / 340, 12);
+    const { base, waves: [big, small] } = this.style;
+    return base + big[0] * noise1(this.seed, z / big[1], 11) + small[0] * noise1(this.seed, z / small[1], 12);
   }
 
   /** 그 z 에서 길 중심의 자리 */
@@ -184,14 +219,33 @@ export class Road {
         this.cache.clear();
         this.rails.clear();
       }
-      seg = this.build(k);
+      seg = this.build(k, this.takeOf(k));
       this.cache.set(k, seg);
     }
     return seg;
   }
 
-  private build(k: number): RoadSegment {
-    const rnd = stream(this.seed, k, 22);
+  /**
+   * 레이스 코스에는 부스트를 두 번쯤 채울 만큼 급커브가 있어야 한다. 모자라면 코스 전체를 다시 뽑는다.
+   * 시드만으로 정해지므로 어느 구간을 먼저 만들어도 답이 같다. 코스 밖의 구간은 늘 첫 번째 것을 쓴다.
+   */
+  private takeOf(k: number): number {
+    if (k < 0 || k >= COURSE_SEGMENTS) return 0;
+    if (this.take !== null) return this.take;
+    let best = 0;
+    let most = -1;
+    for (let take = 0; take < TAKES && most < RACE.minSharp; take++) {
+      let sum = 0;
+      for (let i = 0; i < COURSE_SEGMENTS; i++) sum += sharpLength(this.build(i, take));
+      if (sum <= most) continue;
+      most = sum;
+      best = take;
+    }
+    return (this.take = best);
+  }
+
+  private build(k: number, take: number): RoadSegment {
+    const rnd = stream(this.seed, k, take === 0 ? 22 : 2200 + take);
     const from = this.anchor(k);
     const shift = this.anchor(k + 1) - from;
     const pieces: Piece[] = [straight(START_STRAIGHT)];
@@ -199,7 +253,7 @@ export class Road {
     let usedZ = START_STRAIGHT;
     let usedX = 0;
     for (let tries = 0; tries < 8; tries++) {
-      const kind = pickKind(rnd());
+      const kind = pickSection(this.style, rnd());
       const need = shift - usedX;
       const coin = rnd() < 0.5 ? -1 : 1;
       const part = section(kind, Math.abs(need) > 70 ? Math.sign(need) : coin, rnd);

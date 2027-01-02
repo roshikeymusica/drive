@@ -225,6 +225,8 @@ export class FriendMatch extends Match {
     }
     this.ui.openReady(title, about, choices);
     this.ui.friend(true);
+    // 손님은 방장의 맵을 받기 전까지 어떤 맵인지 모른다
+    this.ui.showMap(this.where === 'room' && (!guest || !!session?.open));
     this.form.hidden = this.where !== 'name';
     this.people.hidden = people.length === 0;
     this.people.replaceChildren(...people.map((p) => {

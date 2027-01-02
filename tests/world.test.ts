@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seedFromText } from '../src/core/random';
 import { CHUNK, LOD_CELLS, generateChunk } from '../src/world/gen/chunk';
+import { MAP_STYLES } from '../src/world/gen/mapStyle';
 import { Road, bankOf } from '../src/world/gen/road';
 import { GRASS_STRIDE, generateGrass } from '../src/world/gen/grass';
 import { BUSHES, CLIFFS, CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, cliffPoint, plantAt } from '../src/world/gen/plants';
@@ -14,7 +15,8 @@ import { createCar, stepCar } from '../src/vehicle/physics';
 import { defaultTuning } from '../src/config/tuning';
 import { clamp, wrapAngle } from '../src/core/math';
 
-const SEEDS = ['노을', 'drive', '1', 'abc123', 'Z9'].map(seedFromText);
+// m54 는 산길, m76 은 고속, m70 은 롤러코스터
+const SEEDS = ['노을', 'drive', '1', 'abc123', 'Z9', 'm54', 'm76', 'm70'].map(seedFromText);
 
 /** 길 주변 청크 목록 (아주 먼 곳과 반대 방향 포함) */
 function places(t: Terrain): [number, number, number][] {
@@ -89,7 +91,7 @@ describe('도로', () => {
           expect(Math.abs(r.curvature[i]!)).toBeLessThan(1 / 70);
           expect(Math.abs(r.curvature[i]! - r.curvature[i - 1]!)).toBeLessThan(0.003); // 서서히 굽는다
           expect(Math.abs(r.heading[i]!)).toBeLessThan(57 * (Math.PI / 180));
-          expect(Math.abs(r.y[i]! - r.y[i - 1]!) / 4).toBeLessThan(0.11);
+          expect(Math.abs(r.y[i]! - r.y[i - 1]!) / 4).toBeLessThan(road.style === MAP_STYLES.coaster ? 0.2 : 0.13);
         }
       }
     }

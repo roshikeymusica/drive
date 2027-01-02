@@ -223,6 +223,8 @@ export class Driver {
           const closing = v - o.v;
           if (gap < 25) cost += 1.5 * (1 - gap / 25);
           if (closing > 0.5) cost += 6 * clamp(1 - (gap - LONG) / (closing * 5 + 8), 0, 1);
+          // 서 있는 차가 있는 차로로는 다른 차를 조금 피하려고 들어가지 않는다
+          if (o.v < v * 0.5 && closing > 12) cost += 20;
         }
       }
       if (staying) cost -= 0.35;

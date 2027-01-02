@@ -5,6 +5,7 @@ import { seedFromText } from '../core/random';
 import { Picker, type Choice } from '../ui/picker';
 import type { CarInput, CarState, Ground } from '../vehicle/physics';
 import type { Course, Pose } from '../world/gen/course';
+import type { MapStyle } from '../world/gen/mapStyle';
 import { Autopilot } from './autopilot';
 import type { Rival, Rivals } from './field';
 import { FinishCam } from './finishCam';
@@ -56,7 +57,18 @@ export class MatchUi {
       return row;
     }));
     this.friend(false);
+    this.showMap(true);
     this.ready.show(choices, at);
+  }
+
+  /** 이번 맵의 성격 */
+  map({ name, about }: MapStyle): void {
+    const label = document.createElement('b');
+    label.textContent = name;
+    $('#ready-map').replaceChildren(label, about);
+  }
+  showMap(shown: boolean): void {
+    $('#ready-map').hidden = !shown;
   }
 
   /** 친구와 할 때만 쓰는 이름과 방 */
@@ -227,6 +239,7 @@ export abstract class Match implements Play {
     this.clear();
     this.seed = seed;
     this.ground = ground;
+    this.ui.map(course.road.style);
     this.lineUp(course);
     this.restart();
     this.time = 0;

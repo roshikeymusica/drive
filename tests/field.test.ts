@@ -33,7 +33,7 @@ function match(name: string, level: Level, parked?: [number, number]) {
 
 describe('AI 레이스', () => {
   it.each(['easy', 'normal', 'hard'] as const)('%s: 모두 도로 안에서 완주하고, 추월하고, 규칙대로 부스트를 쓴다', (level) => {
-    for (const name of ['노을', 'Z9']) {
+    for (const name of ['노을', 'Z9', 'm54', 'm76']) {
       const { ground, race, field, step } = match(name, level);
       const n = field.rivals.length;
       const drifted = Array<number>(n).fill(0);

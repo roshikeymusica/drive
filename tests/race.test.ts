@@ -14,7 +14,8 @@ import { RAIL_D } from '../src/world/gen/width';
 import { Broken, Obstacles } from '../src/world/obstacles';
 import { WorldGround } from '../src/world/worldGround';
 
-const SEEDS = ['노을', 'drive', 'bench', 'abc123', 'Z9'].map(seedFromText);
+// m54 는 산길, m76 은 고속, m70 은 롤러코스터
+const SEEDS = ['노을', 'drive', 'bench', 'abc123', 'Z9', 'm54', 'm76', 'm70'].map(seedFromText);
 const DT = 1 / 120;
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const course = (seed: number) => new Course(new Terrain(seed, true).road);

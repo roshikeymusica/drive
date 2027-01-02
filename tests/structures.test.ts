@@ -12,7 +12,7 @@ import { BORE_TOP, BRIDGE_WALL, INSIDE_HALF, PAVED_HALF, RAIL_D, TUNNEL_WALL } f
 import { Broken, Obstacles } from '../src/world/obstacles';
 import { WorldGround } from '../src/world/worldGround';
 
-const SEEDS = ['노을', 'drive', '5', '77', 'Z9'].map(seedFromText);
+const SEEDS = ['노을', 'drive', '5', '77', 'Z9', 'm54', 'm76', 'm70'].map(seedFromText);
 
 /** 구조물 안의 자리(왼쪽, 앞)를 세계 좌표로 */
 const at = (s: Structure, left: number, front: number): [number, number] => [s.x + s.left[0] * left + s.front[0] * front, s.z + s.left[2] * left + s.front[2] * front];

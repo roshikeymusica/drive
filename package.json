@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run --testTimeout=60000",
     "models": "node tools/pack-models.mjs",
-    "rivals": "node tools/pack-rivals.mjs"
+    "rivals": "node tools/pack-rivals.mjs",
+    "bench": "node tools/bench-ai.mjs"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",

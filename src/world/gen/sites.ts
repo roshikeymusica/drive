@@ -46,7 +46,8 @@ export function junctionNear(seed: number, z: number): Junction | null {
 /** 안으로 들어온 깊이(m). 밖이면 음수 */
 export const depthIn = (j: Junction, z: number): number => j.half - Math.abs(z - j.z);
 
-const smax = (a: number, b: number, k: number): number => {
+/** 둘 중 큰 것. 차이가 k 안쪽이면 부드럽게 이어진다 */
+export const smax = (a: number, b: number, k: number): number => {
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.max(a, b) + h * h * k * 0.25;
 };

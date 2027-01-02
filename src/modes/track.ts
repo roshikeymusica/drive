@@ -1,17 +1,13 @@
 import { clamp, lerp } from '../core/math';
 import type { CarState } from '../vehicle/physics';
 import type { Course } from '../world/gen/course';
+import { sharpCorners } from '../world/gen/road';
 import type { Seen } from './driver';
 
 const STEP = 4;
 const BEFORE = 120; // 출발선 뒤로 미리 재 두는 거리
 /** 결승선을 지나고도 더 달릴 수 있는 거리 */
 const RUN_OFF = 2500;
-/** 이보다 급하게 굽은 곳이 있으면 급커브로 친다 (1/반지름 m) */
-const SHARP = 1 / 260;
-/** 급커브의 들머리와 끝으로 치는 곳 */
-const EDGE = 1 / 420;
-
 /** 레이싱 라인을 재는 간격과, 길 중심에서 벗어날 수 있는 거리 (m) */
 const LINE_STEP = 16;
 const LINE_WIDTH = 9.5;
@@ -32,17 +28,7 @@ export class Track {
       const p = course.spot(i * STEP - BEFORE, 0);
       this.bend[i] = course.road.nearest(p.x, p.z, 5)!.curvature;
     }
-    const corners: Corner[] = [];
-    for (let i = 0; i < n; i++) {
-      const side = Math.sign(this.bend[i]!);
-      if (Math.abs(this.bend[i]!) < EDGE) continue;
-      const from = i;
-      let most = 0;
-      while (i < n && this.bend[i]! * side >= EDGE) most = Math.max(most, Math.abs(this.bend[i++]!));
-      if (most >= SHARP) corners.push({ from: from * STEP - BEFORE, to: i * STEP - BEFORE });
-      i--;
-    }
-    this.corners = corners;
+    this.corners = sharpCorners(this.bend).map(({ from, to }) => ({ from: from * STEP - BEFORE, to: to * STEP - BEFORE }));
   }
 
   /** 거리 s 에서 길 중심의 곡률. 왼쪽으로 굽으면 + */
