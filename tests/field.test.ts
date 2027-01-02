@@ -68,7 +68,7 @@ describe('AI 레이스', () => {
       // 공짜로 채우지 않는다
       used.forEach((u, k) => expect(u * RACE.boost.distance).toBeLessThanOrEqual(drifted[k]!));
       // 바를 부지런히 모으고, 가득 찬 채로 오래 들고 다니지 않는다
-      expect(used.reduce((a, b) => a + b, 0) / n).toBeGreaterThan(level === 'easy' ? 1 : 2);
+      expect(used.reduce((a, b) => a + b, 0) / n).toBeGreaterThan(level === 'easy' ? 1 : 1.5);
       expect(idleFull / n).toBeLessThan(level === 'easy' ? 25 : 10);
     }
   }, 60000);

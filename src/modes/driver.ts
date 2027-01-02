@@ -14,8 +14,9 @@ export interface Seen { s: number; d: number; v: number }
 const BRAKE = 18; // 이만큼 줄일 수 있다고 보고 미리 밟는다 (m/s²)
 const SIDE = 2.5; // 옆으로 이만큼 떨어지면 안 닿는다
 const LONG = 4.6; // 차 길이에 조금 더한 것
-const HOLD = 11; // 드리프트 중에 버티는 미끄럼 각도. 바가 차는 각도(RACE.boost.minSlip)보다 조금 크다
-const SHARP = 9; // 바를 채울 수 없을 때는 이만큼 도는 커브에서만 미끄러진다 (m/s²)
+const HOLD = 10.4; // 드리프트 중에 버티는 미끄럼 각도. 바가 차는 각도(RACE.boost.minSlip)보다 조금 크다
+const SHARP = 14; // 바를 채울 수 없을 때는 이만큼 도는 커브에서만 미끄러진다 (m/s²)
+const MILD = 7; // 바가 거의 찼을 때 드리프트하는 완만한 커브
 
 /** 차마다 다른 성격. 시드로 정해진다 */
 export interface Character {
@@ -92,9 +93,9 @@ export class Driver {
     const turnSoon = bend(me.s + v * 0.7);
     const { drift, slide } = LEVELS[this.level];
     const side = Math.sign(turnNow);
-    // 가득 찼거나 쓰는 중이면 더 모을 수 없으니, 빨리 도는 데 필요한 급커브에서만 미끄러진다
+    // 거의 다 찼으면 완만한 커브에서도 마저 채운다. 가득 찼거나 쓰는 중이면 더 모을 수 없으니, 빨리 도는 데 필요한 급커브에서만 미끄러진다
     const full = car.boost > 0.6 || racer.boost.charge >= 1;
-    const need = full ? Math.max(drift, SHARP) : drift;
+    const need = full ? Math.max(drift, SHARP) : racer.boost.charge > 0.7 ? Math.min(drift, MILD) : drift;
     if (!car.drifting && this.entering <= 0 && turnSoon * side * v * v > need * 0.8 && !beside && !hazard && car.paved && car.scrape === 0
       && v > RACE.boost.minSpeed && Math.abs(turnNow) * v * v > need) this.entering = 0.5;
     if (this.entering > 0) this.entering = car.drifting && Math.abs(car.slip) > 9 * DEG ? 0 : this.entering - dt;
@@ -157,7 +158,7 @@ export class Driver {
       throttle: v < limit - 0.5 ? 1 : 0,
       brake: v > limit + 1 ? 1 : 0,
       steer,
-      handbrake: this.entering > 0,
+      handbrake: this.entering > 0 && !car.drifting, // 미끄러지기 시작하면 바로 놓아야 속도를 덜 잃는다
       boost: racer.finish === null && this.wantsBoost(dt, car, me, racer, v, v < limit - 0.5),
     };
     return this.keys;

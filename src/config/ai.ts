@@ -16,7 +16,7 @@ export const LEVELS: Record<Level, {
   boostDelay: readonly [number, number];
   /** 쓸 기회를 한 번 놓치는 확률 */
   boostMiss: number;
-  /** 이만큼 옆으로 도는 커브면 드리프트한다 (m/s²). 작을수록 완만한 커브에서도 바를 모은다 */
+  /** 이만큼 옆으로 도는 커브면 드리프트한다 (m/s²). 작을수록 바를 자주 모으지만, 너무 작으면 미끄러지느라 느려져서 손해다 */
   drift: number;
   /** 드리프트로 커브를 돌 때 쓰는 접지 (m/s²). 그냥 돌 때의 corneringGrip 보다 커서 더 빠르게 돈다 */
   slide: number;
@@ -29,11 +29,11 @@ export const LEVELS: Record<Level, {
   },
   normal: {
     name: '보통', skill: [0.58, 0.76], slip: [0.03, 0.08], boostDelay: [0.1, 0.8], boostMiss: 0,
-    drift: 8, slide: 22, foresight: 4,
+    drift: 10, slide: 24, foresight: 3,
   },
   hard: {
-    name: '어려움', skill: [0.78, 0.95], slip: [0.01, 0.04], boostDelay: [0, 0.3], boostMiss: 0,
-    drift: 7.5, slide: 24, foresight: 6,
+    name: '어려움', skill: [0.84, 0.95], slip: [0.01, 0.04], boostDelay: [0, 0.3], boostMiss: 0,
+    drift: 11, slide: 27, foresight: 4,
   },
 };
 
