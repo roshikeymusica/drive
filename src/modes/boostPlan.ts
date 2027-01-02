@@ -14,6 +14,28 @@ const WASTE = 0.08;
 const PATIENCE = 1;
 
 /**
+ * 발판을 지나는 선으로 달리면 그냥 달릴 때보다 몇 초를 잃는지 발판마다 어림한다.
+ * slide 는 미끄러지며 돌 때, steady 는 발판을 노리느라 미끄러지지 않고 돌 때의 접지다.
+ * 커브 바깥으로 돌아가는 거리와, 그 선의 커브에서 낼 수 있는 속도를 견준다.
+ */
+export function padCosts(track: Track, t: Tuning, slide: number, steady: number): number[] {
+  const AROUND = 320;
+  const seconds = (from: number, pads: boolean) => {
+    const n = (AROUND * 2) / STEP;
+    const at = Array.from({ length: n }, (_, i) => track.racingLine(from + i * STEP, pads));
+    const limit = at.map(({ bend }) => Math.sqrt((pads ? steady : slide) / Math.max(Math.abs(bend), 1e-4)));
+    for (let i = n - 2; i >= 0; i--) limit[i] = Math.min(limit[i]!, Math.sqrt(limit[i + 1]! ** 2 + 2 * BRAKE * STEP));
+    let v = Math.min(limit[0]!, t.topSpeed * 0.9);
+    return at.reduce((time, { side }, i) => {
+      const long = STEP * (1 - track.curvature(from + i * STEP) * side);
+      v = Math.min(limit[i]!, v + (t.enginePower * Math.max(0, 1 - (v / t.topSpeed) ** 1.6) * long) / v);
+      return time + long / v;
+    }, 0);
+  };
+  return track.course.pads.map(({ s }) => seconds(s - AROUND, true) - seconds(s - AROUND, false));
+}
+
+/**
  * 부스트를 언제 쓸지 정한다. 앞길을 어림으로 달려 보고, 지금 쓸 때와 조금 뒤에 쓸 때 더 가는 거리를 견준다.
  * 플레이어도 눈으로 볼 수 있는 길의 모양만 쓴다.
  */

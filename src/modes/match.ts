@@ -285,7 +285,10 @@ export abstract class Match implements Play {
   }
 
   step(dt: number, car: CarState, keys: CarInput): void {
+    const { taken } = this.race!.me;
+    const pads = taken.size;
     this.race!.step(dt, car, keys);
+    if (taken.size > pads) this.on.onSound('pad');
     const hit = this.field?.step(dt, car) ?? 0;
     if (hit > 1.5) this.on.onCrash(hit);
     this.settle();

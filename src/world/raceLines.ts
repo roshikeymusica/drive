@@ -7,6 +7,8 @@ import { bankOf } from './gen/road';
 import type { Terrain } from './gen/terrain';
 import { EDGE_LINE, LANE_WIDTH } from './gen/width';
 import { painted, type RGB } from './props';
+import { Cones, buildExtras } from './roadExtras';
+import type { CarState } from '../vehicle/physics';
 
 const WHITE: RGB = [0.82, 0.8, 0.76];
 const BLACK: RGB = [0.03, 0.03, 0.035];
@@ -16,7 +18,7 @@ const CELL = LANE_WIDTH / 4;
 const POST = 14.2; // 기둥의 자리. 가드레일(12.7)보다 바깥이라 차가 닿지 않는다
 const BEAM = 7.4; // 현수막 아래쪽 높이
 
-/** 출발선과 출발 자리, 결승선의 체크무늬와 아치. 레이스 맵에만 있다 */
+/** 출발선과 출발 자리, 결승선의 체크무늬와 아치, 충전 발판과 공사 구간. 레이스 맵에만 있다 */
 export class RaceLines {
   readonly root = new THREE.Group();
   private readonly solid = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
@@ -25,17 +27,32 @@ export class RaceLines {
     vertexColors: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
   }));
   private readonly places: { object: THREE.Object3D; x: number; z: number }[] = [];
+  private readonly cones = new Cones();
   private ox = 0;
   private oz = 0;
+  private moved = false;
+
+  constructor() {
+    this.root.add(this.cones.mesh);
+  }
 
   set(terrain: Terrain | null): void {
     for (const { object } of this.places) {
       object.removeFromParent();
-      object.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      object.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        const { map } = o.material as THREE.MeshStandardMaterial;
+        if (!map) return; // 나머지 재질은 계속 쓴다
+        map.dispose();
+        (o.material as THREE.Material).dispose();
+      });
     }
     this.places.length = 0;
-    if (!terrain) return;
-    const course = new Course(terrain.road);
+    const course = terrain && new Course(terrain.road);
+    this.cones.set(course);
+    if (!course || !terrain) return;
+    for (const { object, x, z } of buildExtras(course)) this.add(object, x, z);
 
     const start = new Paint(course, 0);
     start.checker(0, 2);
@@ -67,7 +84,15 @@ export class RaceLines {
     this.root.add(object);
   }
 
+  /** 차들이 라바콘을 치고 지나간다. 내 차가 쳤으면 true */
+  update(cars: readonly CarState[], dt: number): boolean {
+    const mine = this.cones.update(cars, dt, this.ox, this.oz, this.moved);
+    this.moved = false;
+    return mine;
+  }
+
   setOrigin(x: number, z: number): void {
+    this.moved = true;
     this.ox = x;
     this.oz = z;
     for (const p of this.places) {

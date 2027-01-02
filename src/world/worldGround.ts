@@ -3,6 +3,7 @@ import { lerp } from '../core/math';
 import { CHUNK, LOD_CELLS } from './gen/chunk';
 import { bankOf, type RoadHit } from './gen/road';
 import { daylight, depthIn } from './gen/sites';
+import { shutAt } from './gen/extras';
 import { Terrain } from './gen/terrain';
 import { SKIES } from './gen/weather';
 import { BRIDGE_WALL, CROWN, INSIDE_HALF, LANE, LOT_EDGE, PAVED_HALF, RAIL_D, SHOULDER, TUNNEL_WALL, WALK } from './gen/width';
@@ -126,9 +127,20 @@ export class WorldGround implements Ground {
       limit = Math.min(limit, (j.kind === 'tunnel' ? TUNNEL_WALL : BRIDGE_WALL) + Math.max(0, -depthIn(j, z)) * 0.3);
     }
     const d = (x - h.x) * Math.cos(h.heading) - (z - h.z) * Math.sin(h.heading);
+    const side = Math.sign(d);
+    // 공사 구간도 가드레일처럼 밀어낸다. 비스듬한 들머리에서는 그 면에 맞춰 민다
+    const shut = shutAt(this.terrain.road, h.z, RAIL_D);
+    if (shut && d * shut.side > shut.edge - CAR_HALF * 1.1) {
+      const long = Math.hypot(1, shut.slope);
+      const depth = (d * shut.side - shut.edge) / long + CAR_HALF;
+      const across = -shut.side / long;
+      const along = shut.slope / long;
+      const cos = Math.cos(h.heading);
+      const sin = Math.sin(h.heading);
+      return depth > 0 ? { nx: across * cos + along * sin, nz: -across * sin + along * cos, depth, solid: true } : null;
+    }
     const depth = Math.abs(d) - limit + CAR_HALF;
     if (depth <= 0) return null;
-    const side = Math.sign(d);
     return { nx: -side * Math.cos(h.heading), nz: side * Math.sin(h.heading), depth, solid: true };
   }
 

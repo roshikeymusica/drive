@@ -38,6 +38,13 @@ export class DriftBoost {
     if (earning(car)) this.charge = Math.min(1, this.charge + (Math.hypot(car.vx, car.vz) * dt) / B.distance);
   }
 
+  /** 충전 발판을 밟았다. 쓰는 중이거나 가득 찼으면 받지 않고 false */
+  refill(car: CarState): boolean {
+    if (car.boost > 0 || this.charge >= 1) return false;
+    this.charge = Math.min(1, this.charge + RACE.pad.charge);
+    return true;
+  }
+
   /** 바에 보이는 정도 0..1 */
   level(car: CarState): number {
     return car.boost > 0 ? car.boost / B.seconds : this.charge;

@@ -28,4 +28,18 @@ export const RACE = {
     fov: 9,
     shake: 0.014,
   },
+  /** 밟으면 부스트 바가 차는 발판 (Free 에는 없다) */
+  pad: {
+    /** 바가 차는 정도 */
+    charge: 0.25,
+    /** 발판 하나가 들어가는 간격 */
+    every: 1600,
+    /** 출발선과 결승선에서 이만큼은 비워 둔다 */
+    start: 500,
+    finish: 300,
+    halfWidth: 1.6,
+    halfLength: 3.5,
+  },
+  /** 차로를 막은 공사 구간 (Free 에는 없다). 출발선과 결승선에서 떨어진 거리 */
+  works: { count: 2, start: 900, finish: 500 },
 } as const;

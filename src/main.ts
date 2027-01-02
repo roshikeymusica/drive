@@ -444,6 +444,7 @@ function start(): void {
       sparkTimer %= 1;
     }
     burst.update(dt);
+    if (world.lines.update([car, ...(play.rivals ?? []).map((r) => r.car)], dt)) sound?.play('thud', 0.2);
     rain.update(world.raining, room?.dark ?? 0, center, dt);
     world.wreckage.update(dt, (x, z) => ground.height(x, z, car.y));
     world.update(center.x, center.z, cx, center.y, cz, chase.camera, real, play.ahead);

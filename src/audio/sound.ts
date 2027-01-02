@@ -26,7 +26,7 @@ export interface SoundState {
 
 export interface Volumes { master: number; engine: number; ambience: number }
 
-export type Shot = 'crack' | 'thud' | 'splash' | 'tick' | 'go' | 'starter' | 'full' | 'boost';
+export type Shot = 'crack' | 'thud' | 'splash' | 'tick' | 'go' | 'starter' | 'full' | 'boost' | 'pad';
 
 export class Sound {
   private readonly gearbox = new Gearbox();
@@ -187,6 +187,9 @@ export class Sound {
       // 바가 가득 찼다는 맑은 두 음
       this.tone(t, 880, 875, k * 0.22, 0.14);
       this.tone(t + 0.1, 1320, 1315, k * 0.24, 0.3);
+    } else if (shot === 'pad') {
+      this.tone(t, 520, 1040, k * 0.3, 0.16);
+      this.hit(t, 'bandpass', 2400, 1.2, k * 0.25, 0.12);
     } else if (shot === 'boost') {
       this.hit(t, 'bandpass', 900, 0.6, k * 0.9, 0.4);
       this.tone(t, 70, 190, k * 0.7, 0.35);

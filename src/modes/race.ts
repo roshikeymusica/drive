@@ -35,6 +35,8 @@ export class Racer implements Progress {
   /** 시동이 걸릴 때까지 남은 시간 */
   stall = 0;
   readonly boost = new DriftBoost();
+  /** 이미 받은 충전 발판의 번호 */
+  readonly taken = new Set<number>();
 
   constructor(private readonly course: Course) {}
 
@@ -43,6 +45,7 @@ export class Racer implements Progress {
     this.finish = null;
     this.stall = 0;
     this.boost.reset();
+    this.taken.clear();
   }
 
   step(dt: number, time: number, car: CarState, keys: CarInput): void {
@@ -50,6 +53,7 @@ export class Racer implements Progress {
     this.stall = Math.max(0, this.stall - dt);
     const was = this.dist;
     this.dist = this.course.at(car.x, car.z);
+    this.stepOnPad(car);
     const { length } = this.course;
     if (this.finish === null && this.dist >= length && was < length) {
       // 계산 한 번 사이의 어디쯤에서 통과했는지까지 나눠 잰다
@@ -57,8 +61,19 @@ export class Racer implements Progress {
     }
   }
 
+  /** 발판 하나는 한 번만 받는다. 누가 받아도 다른 차에게는 그대로 남아 있다 */
+  private stepOnPad(car: CarState): void {
+    if (!car.grounded) return;
+    this.course.pads.forEach((pad, i) => {
+      if (Math.abs(this.dist - pad.s) > RACE.pad.halfLength || this.taken.has(i)) return;
+      const p = this.course.spot(this.dist, pad.d);
+      // 바퀴 한쪽만 걸쳐도 밟은 것으로 친다
+      if (Math.hypot(car.x - p.x, car.z - p.z) < RACE.pad.halfWidth + 0.8 && this.boost.refill(car)) this.taken.add(i);
+    });
+  }
+
   /** 도로 위로 복귀할 자리. 시동이 꺼져 있는 동안에는 다시 할 수 없다(null) */
-  respawn(d = -LANE): Pose | null {
+  respawn(d = this.course.freeLanes(this.dist - 1, [-LANE, LANE])[0]!): Pose | null {
     if (this.stall > 0) return null;
     this.stall = RACE.stall;
     // 복귀로 앞서 나갈 수 없게 조금 뒤에 놓는다
@@ -103,9 +118,9 @@ export class Race {
 
   /** 다른 차와 가장 덜 겹치는 차로로 복귀한다. 비어 있으면 늘 같은 차로다 */
   respawn(who: Racer, others: readonly { x: number; z: number }[] = []): Pose | null {
-    let lane = -LANE;
+    let lane: number | undefined;
     let most = -1;
-    for (const d of [-LANE, -LANE - LANE_WIDTH, -LANE + LANE_WIDTH, LANE]) {
+    for (const d of this.course.freeLanes(who.dist - 1, [-LANE, -LANE - LANE_WIDTH, -LANE + LANE_WIDTH, LANE])) {
       const p = this.course.spot(who.dist - 1, d);
       const room = Math.min(6, ...others.map((o) => Math.hypot(o.x - p.x, o.z - p.z)));
       if (room <= most) continue;

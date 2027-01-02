@@ -65,6 +65,7 @@ function run(game, name, level) {
   return {
     seed: name, level, style: game.styleOf(seed), length, sharp,
     missing: rivals.length - times.length, rescues, boosts: boosts / rivals.length, scrape: scrape / rivals.length, air: air / rivals.length,
+    pads: rivals.reduce((n, r) => n + (r.racer.taken?.size ?? 0), 0) / rivals.length,
     first: times[0] ?? LIMIT, mean: times.reduce((a, b) => a + b, 0) / (times.length || 1), last: times.at(-1) ?? LIMIT,
   };
 }
@@ -75,7 +76,7 @@ const mean = (rows, key) => rows.reduce((n, r) => n + r[key], 0) / rows.length;
 function line(label, rows) {
   const f = (key, digits = 1) => mean(rows, key).toFixed(digits);
   return {
-    '': label, 판: rows.length, '1등': f('first'), 평균: f('mean'), 꼴찌: f('last'), 부스트: f('boosts', 2), '긁은 시간': f('scrape', 2), '뜬 시간': f('air', 2),
+    '': label, 판: rows.length, '1등': f('first'), 평균: f('mean'), 꼴찌: f('last'), 부스트: f('boosts', 2), 발판: rows[0].pads === undefined ? '-' : f('pads', 2), '긁은 시간': f('scrape', 2), '뜬 시간': f('air', 2),
     복귀: rows.reduce((n, r) => n + r.rescues, 0), '못 들어옴': rows.reduce((n, r) => n + r.missing, 0), '급커브(m)': f('sharp', 0), '코스(m)': f('length', 0),
   };
 }

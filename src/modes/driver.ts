@@ -2,7 +2,7 @@ import { AI, LEVELS, type Level } from '../config/ai';
 import { RACE } from '../config/race';
 import type { Tuning } from '../config/tuning';
 import { DEG, clamp, lerp, wrapAngle } from '../core/math';
-import { BoostPlan } from './boostPlan';
+import { BoostPlan, padCosts } from './boostPlan';
 import { hash } from '../core/random';
 import type { CarInput, CarState } from '../vehicle/physics';
 import { SKIES } from '../world/gen/weather';
@@ -18,6 +18,8 @@ const LONG = 4.6; // 차 길이에 조금 더한 것
 const HOLD = 10.4; // 드리프트 중에 버티는 미끄럼 각도. 바가 차는 각도(RACE.boost.minSlip)보다 조금 크다
 const SHARP = 14; // 바를 채울 수 없을 때는 이만큼 도는 커브에서만 미끄러진다 (m/s²)
 const ALONE = 12; // 앞뒤로 이만큼 비어 있어야 레이싱 라인으로 달린다
+const PAD_WORTH = 0.3; // 이보다 많이 잃는 발판은 노리지 않는다 (초)
+const PAD_SIGHT = 320; // 충전 발판을 보고 노리기 시작하는 거리
 const MILD = 7; // 바가 거의 찼을 때 드리프트하는 완만한 커브
 
 /** 차마다 다른 성격. 시드로 정해진다 */
@@ -40,11 +42,16 @@ export class Driver {
   private line: number;
   private goal: number;
   private hold = 0;
+  /** 충전 발판 쪽으로 가는 정도 0..1 */
+  private chase = 0;
+  private chasing = false;
   private corner = 0;
   private entering = 0;
   /** 지금 레이싱 라인을 따라가는 정도 0..1. 주변에 차가 있으면 차로로 돌아간다 */
   private racing = 0;
   private readonly plan: BoostPlan;
+  /** 발판마다 노리면 잃는 시간 */
+  private readonly costs: readonly number[];
   /** 이 날씨의 조작감과, 드리프트로 커브를 돌 때 쓰는 접지. 물리와 같은 비율로 줄인다 */
   private readonly t: Tuning;
   private readonly slide: number;
@@ -74,6 +81,7 @@ export class Driver {
     this.t = { ...t, corneringGrip: t.corneringGrip * grip, driftTurn: t.driftTurn * grip };
     this.slide = LEVELS[level].slide * grip;
     this.plan = new BoostPlan(track, this.t, this.slide * this.is.skill, LEVELS[level].drift * grip, LEVELS[level].racingLine);
+    this.costs = padCosts(track, this.t, this.slide * this.is.skill, this.t.corneringGrip * this.is.skill);
   }
 
   /** 복귀한 뒤에는 그 자리의 차로부터 다시 시작한다 */
@@ -101,18 +109,29 @@ export class Driver {
       this.line = me.d;
       this.goal = AI.lanes.reduce((a, b) => (Math.abs(b - me.d) < Math.abs(a - me.d) ? b : a));
     } else this.chooseLane(dt, me, others, v);
+    this.padAhead(dt, car, me, others, racer, v);
+    /** 레이싱 라인을 얼마나 따르는지. 발판을 노릴 때는 발판을 지나는 선을 탄다 */
+    const follow = lerp(this.racing, 1, this.chase);
+    const ideal = (s: number) => {
+      const free = track.racingLine(s);
+      if (this.chase === 0) return free;
+      const via = track.racingLine(s, true);
+      return { side: lerp(free.side, via.side, this.chase), bend: lerp(free.bend, via.bend, this.chase) };
+    };
     /** 앞으로 지나갈 자리와, 그 선의 곡률 */
-    const path = (s: number) => lerp(this.line, track.racingLine(s).side, this.racing);
+    const path = (s: number) => track.inside(s, lerp(this.line, ideal(s).side, follow), 12);
     const bend = (s: number) => {
       const k = track.curvature(s);
       const lane = k / (1 - k * this.line);
-      return this.racing > 0 ? lerp(lane, track.racingLine(s).bend, this.racing) : lane;
+      return follow > 0 ? lerp(lane, ideal(s).bend, follow) : lane;
     };
 
     // ---- 드리프트: 바가 찰 만큼 도는 커브면 완만해도 시작하고, 옆에 차가 있으면 하지 않는다
     const beside = others.some((o) => Math.abs(o.s - me.s) < 7 && Math.abs(o.d - me.d) < 3.6);
     // 길에 서 있거나 아주 느린 차가 앞에 있으면 미끄러지지 않고 조심해서 지나간다
     const hazard = others.some((o) => o.s > me.s - 2 && o.s - me.s < 150 && o.v < v * 0.5 && v - o.v > 12);
+    // 발판은 벽 가까이에 있어서, 노릴 때는 미끄러지지 않고 돈다
+    const steady = this.chase > 0.3;
     const sliding = car.driftAmount > 0.5 || this.entering > 0;
     const turnNow = bend(me.s + v * 0.2);
     const turnSoon = bend(me.s + v * 0.7);
@@ -122,7 +141,7 @@ export class Driver {
     const full = car.boost > 0.6 || racer.boost.charge >= 1;
     // 접지가 줄면 커브를 그만큼 살살 도니, 드리프트를 시작하는 기준도 같이 낮춘다
     const need = this.grip * (full ? Math.max(drift, SHARP) : racer.boost.charge > 0.7 ? Math.min(drift, MILD) : drift);
-    if (!car.drifting && this.entering <= 0 && turnSoon * side * v * v > need * 0.8 && !beside && !hazard && car.paved && car.scrape === 0
+    if (!car.drifting && this.entering <= 0 && turnSoon * side * v * v > need * 0.8 && !beside && !hazard && !steady && car.paved && car.scrape === 0
       && v > RACE.boost.minSpeed && Math.abs(turnNow) * v * v > need) this.entering = 0.5;
     if (this.entering > 0) this.entering = car.drifting && Math.abs(car.slip) > 9 * DEG ? 0 : this.entering - dt;
 
@@ -155,7 +174,7 @@ export class Driver {
     // ---- 속도: 앞쪽 커브마다, 거기서 낼 수 있는 속도로 지금부터 줄일 수 있는지 본다
     let limit = Infinity;
     // 드리프트하면 그냥 돌 때보다 빠르게 돌 수 있다. 미끄러질 수 없을 때는 그만큼 줄인다
-    const grip = (beside || hazard ? t.corneringGrip : this.slide) * this.is.skill;
+    const grip = (beside || hazard || steady ? t.corneringGrip : this.slide) * this.is.skill;
     // 가끔 커브를 잘못 보고 조금 빠르게 들어간다
     const wrong = hash(this.seed, this.id, this.corner, 902) < this.is.slip ? 1.35 : 1;
     for (let a = 0; a < 230; a += 10) {
@@ -190,6 +209,35 @@ export class Driver {
     return this.keys;
   }
 
+  /** 충전 발판을 노릴지 정한다. 바가 덜 찼고 그쪽이 비어 있을 때만 간다. 쉬움 난이도는 가끔 지나친다 */
+  private padAhead(dt: number, car: CarState, me: Seen, others: readonly Seen[], racer: Racer, v: number): void {
+    const { pads } = this.track.course;
+    const i = pads.findIndex((p) => p.s > me.s - 5);
+    const pad = pads[i];
+    const far = pad ? pad.s - me.s : Infinity;
+    let go = false;
+    if (pad && far < PAD_SIGHT && this.wantsPad(i, racer, car)) {
+      const way = this.track.racingLine(me.s + 15, true).side;
+      const lo = Math.min(me.d, way, pad.d) - SIDE;
+      const hi = Math.max(me.d, way, pad.d) + SIDE;
+      go = !others.some((o) => {
+        const gap = o.s - me.s;
+        // 발판까지 가는 길에 훨씬 느린 차가 있으면 그 차를 피하는 것이 먼저다
+        return (gap > 0 && gap < far + 30 && v - o.v > 12) || (gap > -LONG * 2 && gap < 30 && o.d > lo && o.d < hi);
+      });
+      // 가까이 와서야 마음을 바꾸면 급하게 꺾게 된다
+      if (this.chase === 0 && far < PAD_SIGHT * 0.5) go = false;
+    }
+    if (this.chasing && !go) this.line = me.d; // 지금 있는 곳에서 이어 간다
+    this.chasing = go;
+    this.chase = clamp(this.chase + dt * (go ? 0.8 : -2), 0, 1);
+  }
+
+  private wantsPad(i: number, racer: Racer, car: CarState): boolean {
+    return racer.finish === null && car.boost === 0 && racer.boost.charge < 1 && !racer.taken.has(i) && this.costs[i]! < PAD_WORTH
+      && hash(this.seed, this.id, i, 906) >= LEVELS[this.level].boostMiss;
+  }
+
   /** 지금 쓰는 것이 조금 뒤에 쓰는 것보다 이득일 때 쓴다. 쉬움 난이도는 늦거나 놓친다 */
   private wantsBoost(dt: number, car: CarState, me: Seen, racer: Racer, v: number, open: boolean): boolean {
     if (car.boost > 0 || racer.boost.charge < 1) {
@@ -217,6 +265,8 @@ export class Driver {
     const margin = lerp(9, 4, this.is.bold);
     let best = this.goal;
     let least = Infinity;
+    /** 공사 구간에서 막히는 차로. 가까울수록 크게 피하고, 아직 멀면 바로 앞에 서 있는 차부터 피한다 */
+    const shut = (lane: number) => [30, 30, 18, 12, 8].find((_, t) => Math.abs(this.track.inside(me.s + v * t, lane, v) - lane) > 0.5) ?? 0;
     for (const lane of AI.lanes) {
       const staying = Math.abs(lane - this.goal) < 1;
       let cost = Math.abs(lane - this.is.lane) * 0.06 + Math.abs(lane - me.d) * 0.1 - clamp(ahead, -1, 1) * lane * 0.05 * this.is.skill;
@@ -235,8 +285,11 @@ export class Driver {
           if (closing > 0.5) cost += 6 * clamp(1 - (gap - LONG) / (closing * 5 + 8), 0, 1);
           // 서 있는 차가 있는 차로로는 다른 차를 조금 피하려고 들어가지 않는다
           if (o.v < v * 0.5 && closing > 12) cost += 20;
+          // 서 있는 차 뒤에 같이 멈춰 섰으면 그 차로에서 나온다
+          if (o.v < 3 && v < 15 && gap < 30) cost += 20;
         }
       }
+      cost += shut(lane);
       if (staying) cost -= 0.35;
       if (cost < least) {
         least = cost;

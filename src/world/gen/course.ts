@@ -2,7 +2,8 @@ import { RACE } from '../../config/race';
 import { clamp, lerp } from '../../core/math';
 import type { Road } from './road';
 import { SEGMENT } from './segments';
-import { LANE_WIDTH } from './width';
+import { extrasOf, shutAt } from './extras';
+import { EDGE_LINE, LANE_WIDTH } from './width';
 
 const found = new WeakMap<Road, number>();
 
@@ -36,10 +37,14 @@ export class Course {
   private readonly starts = new Map<number, number>([[0, 0]]);
   private readonly zero: number;
 
+  /** 충전 발판의 자리. s 는 출발선에서 잰 거리, d 는 길 중심에서 왼쪽으로 */
+  readonly pads: readonly { s: number; d: number }[];
+
   constructor(readonly road: Road) {
     this.zero = this.raw(road.xAt(RACE.start), RACE.start);
     const z = finishZ(road);
     this.length = this.raw(road.xAt(z), z) - this.zero;
+    this.pads = extrasOf(road).pads.map((p) => ({ s: this.raw(road.xAt(p.z), p.z) - this.zero, d: p.d }));
   }
 
   /** 구간 안에서 점마다의 누적 거리 */
@@ -100,6 +105,14 @@ export class Course {
       z: lerp(r.z[lo]!, r.z[lo + 1]!, t) - Math.sin(heading) * d,
       heading,
     };
+  }
+
+  /** s 에 공사로 막힌 곳이 없는 차로만 남긴다. 바로 앞에서 막히기 시작하는 차로도 뺀다 */
+  freeLanes(s: number, lanes: readonly number[]): number[] {
+    return lanes.filter((d) => [0, 20, 40, 60].every((a) => {
+      const shut = shutAt(this.road, this.spot(s + a, 0).z, EDGE_LINE);
+      return !shut || d * shut.side < shut.edge - 1.5;
+    }));
   }
 
   /** 출발 자리. 0 이 맨 앞줄 왼쪽이고, 오른쪽 세 차로에 줄을 맞춘다 */
