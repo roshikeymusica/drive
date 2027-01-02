@@ -1,6 +1,6 @@
 import { RACE } from '../../config/race';
 import { hash } from '../../core/random';
-import { finishZ } from './course';
+import { baseFinishZ } from './course';
 import type { Road } from './road';
 import { depthIn, junctionNear } from './sites';
 import { EDGE_LINE, LANE_WIDTH } from './width';
@@ -26,12 +26,22 @@ const found = new WeakMap<Road, Extras>();
 export function extrasOf(road: Road): Extras {
   if (!road.walled) return none;
   let e = found.get(road);
-  if (!e) found.set(road, (e = place(road)));
+  if (!e) {
+    const { finish } = road;
+    const all = place(road, finish);
+    // 결승선을 옮긴 코스는 그 앞에 있는 것만 쓴다
+    e = finish === null ? all : { works: all.works.filter((w) => w.from < finish), pads: all.pads.filter((p) => p.z < finish) };
+    found.set(road, e);
+  }
   return e;
 }
 
-function place(road: Road): Extras {
-  const finish = finishZ(road);
+/**
+ * 기본 코스의 것을 먼저 놓고, until 이 그보다 멀면 거기까지 같은 간격으로 이어서 놓는다.
+ * 기본 코스의 자리도, 이어진 곳의 자리도 until 이나 결승선과 무관하다.
+ */
+export function place(road: Road, until: number | null = null): Extras {
+  const finish = baseFinishZ(road);
   const bends = new Map<number, number>();
   /** 길의 곡률. z 는 5 의 배수 */
   const bend = (z: number) => {
@@ -46,15 +56,18 @@ function place(road: Road): Extras {
   };
   const choose = <T>(list: readonly T[], i: number, salt: number): T | undefined => list[Math.floor(hash(road.seed, i, 0, salt) * list.length)];
 
-  // ---- 공사 구간: 코스의 앞쪽 절반과 뒤쪽 절반에 하나씩. 알맞은 자리가 없으면 두지 않는다
+  // ---- 공사 구간: 기본 코스의 앞쪽 절반과 뒤쪽 절반, 그 뒤로는 그만한 길이마다 하나씩. 알맞은 자리가 없으면 두지 않는다
   const works: Works[] = [];
   const first = RACE.start + RACE.works.start;
   const last = finish - RACE.works.finish;
   const half = (last - first) / 2;
-  for (let i = 0; i < RACE.works.count; i++) {
+  const worksFrom = (i: number) => (i < RACE.works.count ? first + half * i : finish + WARN + half * (i - RACE.works.count));
+  // 발판이 공사 구간을 피해야 하므로 공사 구간을 조금 더 멀리까지 정해 둔다
+  for (let i = 0; i < RACE.works.count || (until !== null && worksFrom(i) < until + RACE.pad.every * 2); i++) {
+    const block = worksFrom(i);
     const length = 110 + 5 * Math.floor(hash(road.seed, i, 1, 26) * 13);
     const fits: number[] = [];
-    for (let from = Math.ceil((first + half * i) / 20) * 20; from + length < first + half * (i + 1) - 150; from += 20) {
+    for (let from = Math.ceil(block / 20) * 20; from + length < block + half - 150; from += 20) {
       let ok = true;
       for (let z = from - WARN; ok && z <= from + length + 100; z += 10) ok = Math.abs(bend(z)) < CALM && open(z, 30, 130);
       if (ok) fits.push(from);
@@ -69,9 +82,10 @@ function place(road: Road): Extras {
   const begin = RACE.start + RACE.pad.start;
   const end = finish - RACE.pad.finish;
   const slots = Math.max(1, Math.round((end - begin) / RACE.pad.every));
-  for (let i = 0; i < slots; i++) {
-    const a = begin + ((end - begin) * i) / slots;
-    const b = begin + ((end - begin) * (i + 1)) / slots - 150;
+  const padsFrom = (i: number) => (i < slots ? begin : finish) + ((end - begin) * (i < slots ? i : i - slots)) / slots;
+  for (let i = 0; i < slots || (until !== null && padsFrom(i) < until); i++) {
+    const a = padsFrom(i);
+    const b = (i < slots ? begin + ((end - begin) * (i + 1)) / slots : a + (end - begin) / slots) - 150;
     const fits: number[] = [];
     for (let z = Math.ceil(a / 10) * 10; z < b; z += 10) {
       const k = Math.abs(bend(z));

@@ -119,17 +119,23 @@ export class CoastWorld {
     this.grass.setQuality(q.grassRange, q.grassAmount);
   }
 
-  /** walled 면 레이스용 맵: 양쪽 가드레일과 출발선, 결승선이 있다 */
-  setSeed(seed: number, walled = false): void {
+  /** walled 면 레이스용 맵: 양쪽 가드레일과 출발선, 결승선이 있다. finish 는 결승선의 z */
+  setSeed(seed: number, walled = false, finish: number | null = null): void {
     this.broken.clear();
     this.wreckage.clear();
-    this.chunks.setSeed(seed, walled);
-    const terrain = new Terrain(seed, walled);
+    this.chunks.setSeed(seed, walled, finish);
+    const terrain = new Terrain(seed, walled, finish);
     this.setWeather(terrain.road.weather);
     this.lights.set(terrain);
     this.lines.set(walled ? terrain : null);
     this.grass.setSeed(seed);
     this.structures.setSeed(seed);
+  }
+
+  /** 레이스 맵의 결승선만 옮긴다. 출발하기 전에만 부른다 */
+  setFinish(terrain: Terrain): void {
+    this.chunks.setFinish(terrain.road.finish);
+    this.lines.set(terrain);
   }
 
   setOrigin(x: number, z: number): void {

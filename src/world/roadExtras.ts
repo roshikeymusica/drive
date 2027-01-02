@@ -16,7 +16,7 @@ const DARK: RGB = [0.04, 0.04, 0.045];
 const LIT: RGB = [5, 2.6, 0.35]; // 스스로 빛나는 화살표
 const PAD_BASE: RGB = [0.01, 0.1, 0.14];
 const PAD_LIGHT: RGB = [0.25, 2.3, 2.9];
-const CONES = 160;
+const CONES = 360; // 가장 긴 코스의 공사 구간까지 들어간다
 const CONE_STEP = 20; // 예고 구간의 라바콘 간격
 
 export interface Placed { object: THREE.Object3D; x: number; z: number }

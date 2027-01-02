@@ -12,6 +12,7 @@ import { BoostFx } from './fx/boostFx';
 import { Rain } from './fx/rain';
 import { TireFx } from './fx/tireFx';
 import { AiMatch } from './modes/aiMatch';
+import { CustomMatch } from './modes/customMatch';
 import { DuelMatch } from './modes/duelMatch';
 import { FriendMatch } from './modes/friendMatch';
 import { Match, MatchUi, type Handlers } from './modes/match';
@@ -35,7 +36,8 @@ import { collide, type Hit } from './vehicle/collision';
 import { createCar, interpolateCar, sinkCar, stepCar } from './vehicle/physics';
 import { indoor } from './world/atmosphere';
 import { CoastWorld } from './world/coastWorld';
-import { Course, type Pose } from './world/gen/course';
+import { Course, goalZ, type Pose } from './world/gen/course';
+import { Road } from './world/gen/road';
 import { isTree } from './world/gen/plants';
 import { Obstacles } from './world/obstacles';
 import { WorldGround } from './world/worldGround';
@@ -202,7 +204,7 @@ function start(): void {
       return true;
     }
     if (play.drive || !play.pick) return false;
-    if (step !== 'back') play.pick(step === 'left' ? -1 : step === 'right' ? 1 : step);
+    if (step !== 'back') play.pick(step);
     return true;
   };
   $('#view').addEventListener('pointerdown', () => {
@@ -224,8 +226,9 @@ function start(): void {
   let waiting = true;
   const seedBar = new SeedBar((text) => {
     const seed = seedFromText(text);
-    world.setSeed(seed, play.match);
-    ground = new WorldGround(seed, play.match);
+    const finish = play.distance ? goalZ(new Road(seed, true), play.distance) : null;
+    world.setSeed(seed, play.match, finish);
+    ground = new WorldGround(seed, play.match, finish);
     obstacles = new Obstacles(ground.terrain, world.broken);
     sinking = null;
     fade.style.opacity = '0';
@@ -252,6 +255,14 @@ function start(): void {
       startMode('duel');
       seedBar.showAddress('duel', null);
     },
+    onGoal: (goal) => {
+      const { road } = ground.terrain;
+      ground = new WorldGround(road.seed, true, goal === null ? null : goalZ(road, goal));
+      obstacles = new Obstacles(ground.terrain, world.broken);
+      world.setFinish(ground.terrain);
+      return { course: new Course(ground.terrain.road), ground };
+    },
+    onPlace: (pose) => place(pose),
     onSound: (shot) => sound?.play(shot, 1),
     onCrash: (speed) => {
       if (play.focus) return; // 화면 밖에서 부딪혔다
@@ -268,6 +279,7 @@ function start(): void {
     time: new TimeMatch(matchUi, forMatch, new Records()),
     ai: new AiMatch(matchUi, forMatch),
     duel: new DuelMatch(matchUi, forMatch),
+    custom: new CustomMatch(matchUi, forMatch),
   };
   const friend = new FriendMatch(matchUi, forMatch);
   let play: Play = title;

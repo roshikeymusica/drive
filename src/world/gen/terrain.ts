@@ -16,9 +16,9 @@ export class Terrain {
   readonly road: Road;
   private readonly lotCache = new Map<number, Lot[]>();
 
-  /** walled: 길 양쪽을 처음부터 끝까지 가드레일로 막은 레이스용 맵 */
-  constructor(readonly seed: number, readonly walled = false) {
-    this.road = new Road(seed, walled);
+  /** walled: 길 양쪽을 처음부터 끝까지 가드레일로 막은 레이스용 맵. finish: 결승선의 z (null 이면 기본 자리) */
+  constructor(readonly seed: number, readonly walled = false, finish: number | null = null) {
+    this.road = new Road(seed, walled, finish);
     this.road.railNeeded = (x, z, heading, y) =>
       this.natural(x - Math.cos(heading) * 36, z + Math.sin(heading) * 36) < y - 3.5;
   }

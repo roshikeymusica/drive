@@ -4,7 +4,7 @@ import { Terrain } from './gen/terrain';
 import { WorldGround } from './worldGround';
 
 /** 화면과 따로 돌아가는 일꾼. 청크를 계산해서 돌려주기만 한다. */
-export interface ChunkRequest { epoch: number; seed: number; walled: boolean; cx: number; cz: number; lod: number }
+export interface ChunkRequest { epoch: number; seed: number; walled: boolean; finish: number | null; cx: number; cz: number; lod: number }
 
 export interface GrassRequest { epoch: number; seed: number; tx: number; tz: number }
 
@@ -19,8 +19,8 @@ self.onmessage = (e: MessageEvent<ChunkRequest | GrassRequest>) => {
     (self as unknown as Worker).postMessage({ epoch, data }, [data.blades.buffer as ArrayBuffer]);
     return;
   }
-  const { epoch, seed, walled, cx, cz, lod } = e.data;
-  if (terrain?.seed !== seed || terrain.walled !== walled) terrain = new Terrain(seed, walled);
+  const { epoch, seed, walled, finish, cx, cz, lod } = e.data;
+  if (terrain?.seed !== seed || terrain.walled !== walled || terrain.road.finish !== finish) terrain = new Terrain(seed, walled, finish);
   const data = generateChunk(terrain, cx, cz, lod);
   const buffers = new Set<ArrayBufferLike>();
   const collect = (group: object | null) => {

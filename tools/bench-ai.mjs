@@ -1,6 +1,7 @@
 // AI 11대를 화면 없이 완주시켜 기록, 부스트, 복귀를 잰다. 맵이나 AI 를 고치기 전과 후를 견줄 때 쓴다.
 // 실행: npm run bench                          시드 24개 × 난이도 3개
 //       npm run bench -- --seeds 48            시드 수
+//       npm run bench -- --goal 50000          결승점까지의 거리 (Custom Match 의 긴 코스)
 //       npm run bench -- --save 이름           tools/bench/이름.json 에 저장
 //       npm run bench -- --against 이름        저장해 둔 값과 나란히 보여 준다
 import { existsSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { createServer } from 'vite';
 
 const LEVELS = ['easy', 'normal', 'hard'];
 const DT = 1 / 120;
-const LIMIT = 420; // 이 시간(초) 안에 못 들어오면 완주하지 못한 것으로 친다
+const LIMIT = 420; // 기본 코스에서 이 시간(초) 안에 못 들어오면 완주하지 못한 것으로 친다. 긴 코스는 그만큼 더 준다
 
 /** 게임 코드는 타입스크립트라서 vite 로 읽어 온다 */
 async function load() {
@@ -30,9 +31,11 @@ async function load() {
 }
 
 /** 한 판. 내 차는 아주 먼 곳에 세워 둔다 */
-function run(game, name, level) {
+function run(game, name, level, goal) {
   const seed = game.seedFromText(name);
-  const ground = new game.WorldGround(seed, true);
+  let ground = new game.WorldGround(seed, true);
+  if (goal) ground = new game.WorldGround(seed, true, game.goalZ(ground.terrain.road, goal));
+  const limit = LIMIT * Math.max(1, (goal ?? 0) / 10000);
   const race = new game.Race(new game.Course(ground.terrain.road));
   const field = new game.Field(race, ground, game.defaultTuning(), seed, level);
   const me = { ...game.createCar(9999, -9999, 0), y: -999 };
@@ -44,7 +47,7 @@ function run(game, name, level) {
   let air = 0;
   const was = rivals.map(() => ({ boost: 0, stall: 0 }));
   race.begin(race.slot);
-  while (race.time < LIMIT && rivals.some((r) => r.racer.finish === null)) {
+  while (race.time < limit && rivals.some((r) => r.racer.finish === null)) {
     if (race.phase === 'countdown') race.step(DT, start, { throttle: 0, brake: 0, steer: 0, handbrake: false });
     else race.time += DT;
     field.step(DT, me);
@@ -66,7 +69,7 @@ function run(game, name, level) {
     seed: name, level, style: game.styleOf(seed), length, sharp,
     missing: rivals.length - times.length, rescues, boosts: boosts / rivals.length, scrape: scrape / rivals.length, air: air / rivals.length,
     pads: rivals.reduce((n, r) => n + (r.racer.taken?.size ?? 0), 0) / rivals.length,
-    first: times[0] ?? LIMIT, mean: times.reduce((a, b) => a + b, 0) / (times.length || 1), last: times.at(-1) ?? LIMIT,
+    first: times[0] ?? limit, mean: times.reduce((a, b) => a + b, 0) / (times.length || 1), last: times.at(-1) ?? limit,
   };
 }
 
@@ -94,7 +97,8 @@ if (isMainThread) {
   const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const file = (name) => new URL(`./bench/${name}.json`, import.meta.url);
   const count = Number(option('--seeds') ?? 24);
-  const jobs = Array.from({ length: count }, (_, i) => LEVELS.map((level) => ({ name: `bench-${i + 1}`, level }))).flat();
+  const goal = option('--goal') ? Number(option('--goal')) : undefined;
+  const jobs = Array.from({ length: count }, (_, i) => LEVELS.map((level) => ({ name: `bench-${i + 1}`, level, goal }))).flat();
   const rows = [];
   await Promise.all(Array.from({ length: Math.min(availableParallelism(), jobs.length) }, () => new Promise((done, fail) => {
     const worker = new Worker(new URL(import.meta.url));
@@ -119,7 +123,7 @@ if (isMainThread) {
 } else {
   const { vite, game } = await load();
   parentPort.on('message', (job) => {
-    if (job) return parentPort.postMessage(run(game, job.name, job.level));
+    if (job) return parentPort.postMessage(run(game, job.name, job.level, job.goal));
     parentPort.close();
     void vite.close();
   });

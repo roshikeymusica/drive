@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { LOOK } from '../config/look';
 import { DEG } from '../core/math';
 import type { CarInput } from '../vehicle/physics';
-import { Picker, type Choice } from '../ui/picker';
+import { Picker, type Choice, type PickStep } from '../ui/picker';
 import { IDLE, MODES, type Frame, type ModeId, type Play } from './modes';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -56,7 +56,7 @@ export class Title implements Play {
     delete document.body.dataset.screen;
   }
 
-  pick(step: -1 | 1 | 'ok'): void {
+  pick(step: PickStep): void {
     this.picker.pick(step);
   }
 

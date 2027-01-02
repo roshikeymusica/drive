@@ -89,24 +89,29 @@ export class Race {
   /** 출발한 뒤 지난 시간 */
   time = 0;
   gaveUp = false;
+  /** 내가 들어오기 전에 종료 시간이 됐는지 */
+  timeUp = false;
   readonly me: Racer;
   readonly racers: Racer[];
 
   /** Duel 의 승자. 누구든 먼저 통과하거나, 내가 포기하면 정해진다 */
   winner: Racer | null = null;
 
-  /** duel 이면 둘이 맨 앞줄에 나란히 서고, 먼저 통과한 차가 나오는 순간 끝난다 */
-  constructor(readonly course: Course, readonly duel = false, private readonly seat = 1) {
+  /**
+   * duel 이면 둘이 맨 앞줄에 나란히 서고, 먼저 통과한 차가 나오는 순간 끝난다.
+   * seat 는 내 출발 자리의 번호, limit 은 첫 차가 통과한 뒤 레이스가 끝날 때까지의 시간(초)이다. null 이면 끝내지 않는다.
+   */
+  constructor(readonly course: Course, readonly duel = false, private readonly seat: number | null = null, private readonly limit: number | null = null) {
     this.me = new Racer(course);
     this.racers = [this.me];
   }
 
-  /** 내 출발 자리: 맨 뒷줄 가운데, Duel 은 맨 앞줄 가운데(seat 1)나 왼쪽(seat 0) */
+  /** 내 출발 자리: 맨 뒷줄 가운데, Duel 은 맨 앞줄 가운데. 다른 모드는 seat 로 정한다 */
   get slot(): Pose {
     return this.course.grid(this.slotIndex);
   }
   get slotIndex(): number {
-    return this.duel ? this.seat : RACE.columns * (RACE.rows - 1) + 1;
+    return this.seat ?? (this.duel ? 1 : RACE.columns * (RACE.rows - 1) + 1);
   }
 
   /** 상대 차 한 대를 더한다 */
@@ -134,7 +139,7 @@ export class Race {
     this.phase = 'countdown';
     this.left = RACE.countdown;
     this.time = 0;
-    this.gaveUp = false;
+    this.gaveUp = this.timeUp = false;
     this.winner = null;
     this.me.place(car);
   }
@@ -177,9 +182,19 @@ export class Race {
 
   /** 모든 차를 한 번씩 계산한 뒤에 부른다. 같은 계산에서 둘 다 들어오면 기록으로 가린다 */
   settle(): void {
+    if (this.phase === 'racing' && this.closing === 0) {
+      this.timeUp = true;
+      this.phase = 'done';
+    }
     if (!this.duel || this.winner || (this.phase !== 'racing' && this.phase !== 'done')) return;
     for (const r of this.racers) if (r.finish !== null && (!this.winner || ahead(r, this.winner))) this.winner = r;
     if (this.winner) this.phase = 'done';
+  }
+
+  /** 종료 시간까지 남은 시간(초). 아직 아무도 통과하지 않았거나 제한이 없으면 null */
+  get closing(): number | null {
+    const first = Math.min(...this.racers.map((r) => r.finish ?? Infinity));
+    return this.limit === null || first === Infinity ? null : Math.max(0, first + this.limit - this.time);
   }
 
   /** 지금 낼 수 있는 입력만 남긴다. 포기한 차는 그 자리에 선다 */

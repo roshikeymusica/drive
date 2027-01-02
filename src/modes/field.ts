@@ -5,7 +5,7 @@ import { crash, keepInside } from '../vehicle/crash';
 import { createCar, stepCar, type CarInput, type CarState, type Ground } from '../vehicle/physics';
 import { Driver, type Seen } from './driver';
 import type { Race, Racer } from './race';
-import { Track } from './track';
+import { trackOf, type Track } from './track';
 import type { Pose } from '../world/gen/course';
 
 /** 상대 차 한 대. before 는 직전 물리 상태로, 화면에서 그 사이를 이어 그린다 */
@@ -30,6 +30,13 @@ export interface Rivals {
   cars(except?: CarState): CarState[];
 }
 
+export interface FieldOptions {
+  /** AI 마다의 출발 자리. 이것을 정하면 이름도 맵과 무관하게 늘 DRIVERS 순서대로다. 없으면 내 자리만 비우고 앞에서부터 채운다 */
+  slots?: readonly number[];
+  /** 차끼리 부딪히는지 */
+  crash?: boolean;
+}
+
 const HANDBRAKE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 
 /** AI 차들. 화면과 무관해서 그대로 테스트한다. 아무리 멀리 있어도 똑같은 물리로 달린다 */
@@ -45,17 +52,19 @@ export class Field implements Rivals {
   constructor(
     private readonly race: Race, private readonly ground: Ground,
     private readonly t: Tuning, seed: number, level: Level, count: number = AI.count,
+    private readonly options: FieldOptions = {},
   ) {
-    this.track = new Track(race.course);
+    const { slots } = options;
+    this.track = trackOf(race.course);
     const order = DRIVERS.map((who, i) => ({ who, at: hash(seed, i, 0, 905) })).sort((a, b) => a.at - b.at);
     const mine = race.slotIndex;
     this.rivals = Array.from({ length: count }, (_, i): AiRival => {
-      const pose = race.course.grid(i < mine ? i : i + 1);
+      const pose = race.course.grid(slots?.[i] ?? (i < mine ? i : i + 1));
       const racer = race.join();
       const car = this.put(pose);
       racer.place(car);
       const d = this.track.aside(racer.dist, car.x, car.z);
-      return { ...order[i % order.length]!.who, racer, driver: new Driver(seed, i, level, this.track, t, d), car, before: { ...car }, braking: true };
+      return { ...(slots ? DRIVERS[i]! : order[i % order.length]!.who), racer, driver: new Driver(seed, i, level, this.track, t, d), car, before: { ...car }, braking: true };
     });
     this.keys = this.rivals.map(() => HANDBRAKE);
     this.slow = this.rivals.map(() => 0);
@@ -113,6 +122,7 @@ export class Field implements Rivals {
   }
 
   private collide(me: CarState): number {
+    if (this.options.crash === false) return 0;
     const all = [me, ...this.rivals.map((r) => r.car)];
     const touched = new Set<CarState>();
     let mine = 0;

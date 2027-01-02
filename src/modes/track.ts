@@ -21,6 +21,15 @@ interface Line { side: Float64Array; bend: Float64Array }
 /** 한쪽으로 굽은 급커브 하나 */
 export interface Corner { from: number; to: number }
 
+const tracks = new WeakMap<Course, Track>();
+
+/** 그 코스의 Track. 긴 코스는 재는 데 오래 걸려서 한 번 잰 것을 계속 쓴다 */
+export function trackOf(course: Course): Track {
+  let track = tracks.get(course);
+  if (!track) tracks.set(course, (track = new Track(course)));
+  return track;
+}
+
 /** 길의 굽은 정도를 미리 재 둔 것. AI 12대가 계산할 때마다 길을 다시 뒤지지 않게 한다 */
 export class Track {
   readonly corners: readonly Corner[];

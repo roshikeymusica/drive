@@ -20,8 +20,8 @@ export class WorldGround implements Ground {
   readonly grip: number;
   private readonly corners = new Map<string, number>();
 
-  constructor(seed: number, walled = false) {
-    this.terrain = new Terrain(seed, walled);
+  constructor(seed: number, walled = false, finish: number | null = null) {
+    this.terrain = new Terrain(seed, walled, finish);
     this.grip = SKIES[this.terrain.road.weather.sky].grip;
   }
 

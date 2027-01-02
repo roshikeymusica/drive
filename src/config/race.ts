@@ -4,7 +4,23 @@ export const RACE = {
   start: 100,
   /** 결승선은 gate 번째 구조물이 놓인 경계보다 이만큼 앞(from ~ to)에서 가장 곧은 곳에 둔다 */
   finish: { gate: 4, from: 300, to: 120 },
-  /** 출발선과 결승선 사이에 있어야 하는 급커브 길이의 합. 부스트를 두 번쯤 채울 수 있는 만큼이다 */
+  /** Custom Match 에서 고를 수 있는 결승선까지의 거리 */
+  goal: {
+    min: 3000,
+    max: 50000,
+    /** 버튼으로 바꾸는 간격 */
+    step: 1000,
+    /**
+     * 결승선 자리의 조건. 앞뒤 straight 안은 bend 보다 덜 굽고, 급커브(corner), 구조물(site), 언덕(hop), 발판(pad), 공사 구간(works)에서 그만큼 떨어져야 한다.
+     * 굽은 길뿐인 맵에서 너무 멀리 가지 않게, 입력한 곳에서 reach 안에 없으면 다음 조건으로 넘어간다
+     */
+    fits: [
+      { reach: 400, straight: 60, bend: 1 / 700, corner: 150, site: 60, hop: 170, pad: 100, works: 100 },
+      { reach: 900, straight: 45, bend: 1 / 450, corner: 90, site: 45, hop: 130, pad: 70, works: 60 },
+      { reach: 4000, straight: 40, bend: 1 / 320, corner: 60, site: 40, hop: 120, pad: 60, works: 40 },
+    ],
+  },
+  /** 출발선과 결승선 사이에 있어야 하는 급커브 길이의 합. 부스트를 두 번쯤 채울 수 있는 만큼이다. 긴 코스는 기본 코스 길이마다 이만큼 있다 */
   minSharp: 1500,
   /** 출발 자리: 3열 × 4줄, 앞뒤 간격 */
   columns: 3,

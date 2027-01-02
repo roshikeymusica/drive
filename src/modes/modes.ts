@@ -1,9 +1,10 @@
 import type * as THREE from 'three';
 import type { CarInput, CarState, Ground } from '../vehicle/physics';
 import type { Rival } from './field';
+import type { PickStep } from '../ui/picker';
 import type { Course, Pose } from '../world/gen/course';
 
-export type ModeId = 'free' | 'time' | 'ai' | 'duel';
+export type ModeId = 'free' | 'time' | 'ai' | 'duel' | 'custom';
 
 export interface ModeInfo {
   id: ModeId;
@@ -20,6 +21,7 @@ export const MODES: readonly ModeInfo[] = [
   { id: 'time', name: 'Time Match', about: '혼자 달려 내 최고 기록을 깨요', ready: true },
   { id: 'ai', name: 'AI Match', about: 'AI 11대와 순위를 겨뤄요', ready: true },
   { id: 'duel', name: 'Duel Match', about: '친구나 AI 와 일대일로 겨뤄요', ready: true },
+  { id: 'custom', name: 'Custom Match', about: '차 수와 코스, 규칙을 마음대로 정해요', ready: true },
 ];
 
 export const IDLE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -63,6 +65,8 @@ export interface Play {
   readonly focus?: Rival | null;
   /** 곧 화면이 옮겨 갈 수 있어서 미리 만들어 둘 곳 */
   readonly ahead?: { x: number; z: number } | null;
+  /** 출발선에서 결승선까지의 거리(m)로 정하고 싶은 값. 없거나 null 이면 기본 자리 */
+  readonly distance?: number | null;
   enter(): void;
   leave(): void;
   /** 새 맵이 깔렸을 때. 차를 놓을 자리를 돌려주면 거기서 시작한다 */
@@ -81,5 +85,5 @@ export interface Play {
   /** 아무 키, 마우스, 게임패드 버튼이나 새로 눌렀을 때 */
   skip?(): void;
   /** 게임패드로 고르기: 위, 아래, 결정 */
-  pick?(step: -1 | 1 | 'ok'): void;
+  pick?(step: PickStep): void;
 }

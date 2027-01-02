@@ -27,11 +27,13 @@ const LOWEST = 7;
 const RAD = Math.PI / 180;
 
 /** 이보다 급하게 굽은 곳이 있으면 급커브로 친다 (1/반지름 m) */
-const SHARP = 1 / 260;
+export const SHARP = 1 / 260;
 /** 급커브의 들머리와 끝으로 치는 곳 */
 const EDGE = 1 / 420;
-/** 레이스 코스가 지나가는 구간들(0부터) */
+/** 기본 코스가 지나가는 구간들(0부터)의 수. 급커브의 양은 이만큼씩 묶어서 맞춘다 */
 const COURSE_SEGMENTS = RACE.finish.gate;
+/** 가장 긴 코스와 그 뒤로 더 달리는 거리까지 들어가는 구간의 수. COURSE_SEGMENTS 의 배수 */
+const LONGEST_SEGMENTS = COURSE_SEGMENTS * 6;
 /** 급커브가 모자란 코스를 다시 뽑아 보는 횟수 */
 const TAKES = 60;
 
@@ -199,10 +201,10 @@ function hopHeight(hops: readonly number[], z: number): number {
 }
 
 /** 이 구간에서 출발선과 결승선 사이에 있는 급커브의 길이. 길을 재는 자리가 조금 달라도 모자라지 않게 깐깐하게 센다 */
-function sharpLength(seg: RoadSegment, finish: number): number {
+function sharpLength(seg: RoadSegment, start: number, finish: number): number {
   let sum = 0;
   for (const { from, to } of sharpCorners(seg.curvature, SHARP * 1.03)) {
-    for (let i = from + 1; i < to - 1; i++) if (seg.z[i]! > RACE.start && seg.z[i]! < finish) sum += seg.s[i + 1]! - seg.s[i]!;
+    for (let i = from + 1; i < to - 1; i++) if (seg.z[i]! > start && seg.z[i]! < finish) sum += seg.s[i + 1]! - seg.s[i]!;
   }
   return sum;
 }
@@ -220,10 +222,11 @@ export class Road {
 
   readonly style: MapStyle;
   readonly weather: Weather;
-  /** 레이스 코스를 몇 번째로 뽑은 것을 쓰는지 */
-  private take: number | null = null;
+  /** 길 묶음마다 몇 번째로 뽑은 것을 쓰는지 */
+  private readonly takes = new Map<number, number>();
 
-  constructor(readonly seed: number, readonly walled = false) {
+  /** finish 는 결승선의 z. null 이면 기본 자리다 (course.ts 의 finishZ). 길 모양은 바뀌지 않는다 */
+  constructor(readonly seed: number, readonly walled = false, readonly finish: number | null = null) {
     this.style = mapStyle(seed);
     this.weather = weatherOf(seed);
   }
@@ -301,7 +304,7 @@ export class Road {
   segment(k: number): RoadSegment {
     let seg = this.cache.get(k);
     if (!seg) {
-      if (this.cache.size > 24) {
+      if (this.cache.size > 40) {
         this.cache.clear();
         this.rails.clear();
       }
@@ -312,22 +315,27 @@ export class Road {
   }
 
   /**
-   * 레이스 코스에는 부스트를 두 번쯤 채울 만큼 급커브가 있어야 한다. 모자라면 코스 전체를 다시 뽑는다.
-   * 시드만으로 정해지므로 어느 구간을 먼저 만들어도 답이 같다. 코스 밖의 구간은 늘 첫 번째 것을 쓴다.
+   * 레이스 코스에는 부스트를 두 번쯤 채울 만큼 급커브가 있어야 한다. 모자라면 묶음(기본 코스와 같은 네 구간) 전체를 다시 뽑는다.
+   * 시드만으로 정해지므로 어느 구간을 먼저 만들어도 답이 같다. 가장 긴 코스보다 먼 구간은 늘 첫 번째 것을 쓴다.
    */
   private takeOf(k: number): number {
-    if (k < 0 || k >= COURSE_SEGMENTS) return 0;
-    if (this.take !== null) return this.take;
+    if (k < 0 || k >= LONGEST_SEGMENTS) return 0;
+    const first = k - (k % COURSE_SEGMENTS);
+    const known = this.takes.get(first);
+    if (known !== undefined) return known;
+    const start = first === 0 ? RACE.start : this.border(first);
+    const finish = this.border(first + COURSE_SEGMENTS) - (first === 0 ? RACE.finish.from : 0);
     let best = 0;
     let most = -1;
     for (let take = 0; take < TAKES && most < RACE.minSharp; take++) {
       let sum = 0;
-      for (let i = 0; i < COURSE_SEGMENTS; i++) sum += sharpLength(this.build(i, take), this.border(COURSE_SEGMENTS) - RACE.finish.from);
+      for (let i = first; i < first + COURSE_SEGMENTS; i++) sum += sharpLength(this.build(i, take), start, finish);
       if (sum <= most) continue;
       most = sum;
       best = take;
     }
-    return (this.take = best);
+    this.takes.set(first, best);
+    return best;
   }
 
   private build(k: number, take: number): RoadSegment {

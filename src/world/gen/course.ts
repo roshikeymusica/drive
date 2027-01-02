@@ -1,14 +1,21 @@
 import { RACE } from '../../config/race';
 import { clamp, lerp } from '../../core/math';
-import type { Road } from './road';
+import { SHARP, type Road } from './road';
 import { SEGMENT } from './segments';
-import { extrasOf, shutAt } from './extras';
+import { WARN, extrasOf, place, shutAt } from './extras';
+import { depthIn, junctionNear } from './sites';
 import { EDGE_LINE, LANE_WIDTH } from './width';
 
 const found = new WeakMap<Road, number>();
 
-/** 결승선의 z. 정해진 범위에서 앞뒤 60m 가 가장 곧은 곳 */
-export function finishZ(road: Road): number {
+/** 결승선의 z */
+export const finishZ = (road: Road): number => road.finish ?? baseFinishZ(road);
+
+/** 그 z 에서 길이 굽은 정도 */
+const bendAt = (road: Road, z: number) => Math.abs(road.nearest(road.xAt(z), z, 5)!.curvature);
+
+/** 기본 결승선의 z. 정해진 범위에서 앞뒤 60m 가 가장 곧은 곳 */
+export function baseFinishZ(road: Road): number {
   let best = found.get(road);
   if (best !== undefined) return best;
   const gate = road.border(RACE.finish.gate);
@@ -16,7 +23,7 @@ export function finishZ(road: Road): number {
   let least = Infinity;
   for (let z = best; z <= gate - RACE.finish.to; z += 5) {
     let bend = 0;
-    for (let a = -60; a <= 60; a += 6) bend = Math.max(bend, Math.abs(road.nearest(road.xAt(z + a), z + a, 5)!.curvature));
+    for (let a = -60; a <= 60; a += 6) bend = Math.max(bend, bendAt(road, z + a));
     if (bend < least - 1e-9) {
       least = bend;
       best = z;
@@ -28,23 +35,41 @@ export function finishZ(road: Road): number {
 
 export interface Pose { x: number; z: number; heading: number }
 
-/** 길을 따라 잰 거리. 출발선이 0이고, 순위와 남은 거리는 모두 이것으로 계산한다. */
-export class Course {
-  /** 출발선에서 결승선까지 */
-  readonly length: number;
+/** 출발선에서 goal(m)에 가장 가깝고 결승선을 둘 만한 곳의 z. 시드와 goal 만으로 정해진다 */
+export function goalZ(road: Road, goal: number): number {
+  const { min, max, fits } = RACE.goal;
+  const ruler = new Ruler(road);
+  const near = (s: number) => ruler.spot(clamp(s, min, max), 0).z;
+  const least = near(min);
+  const most = near(max);
+  const target = Math.round(near(goal) / 5) * 5;
+  const extras = place(road, target + GOAL_REACH);
+  const ok = (z: number, { straight, bend, corner, site, hop, pad, works }: (typeof fits)[number]) => {
+    const j = junctionNear(road.seed, z);
+    if (j && depthIn(j, z) > -site) return false;
+    for (const k of [road.indexAt(z - hop), road.indexAt(z + hop)]) if (road.segment(k).hops.some((top) => Math.abs(top - z) < hop)) return false;
+    if (extras.pads.some((p) => Math.abs(p.z - z) < pad)) return false;
+    if (extras.works.some((w) => z > w.from - WARN && z < w.to + works)) return false;
+    for (let a = -corner; a <= corner; a += 5) if (bendAt(road, z + a) > (Math.abs(a) <= straight ? bend : SHARP)) return false;
+    return true;
+  };
+  for (const rule of fits) for (let far = 0; far <= rule.reach; far += 5) {
+    for (const z of far ? [target - far, target + far] : [target]) if (z >= least && z <= most && ok(z, rule)) return z;
+  }
+  return target; // 여기까지 오는 시드는 찾지 못했다
+}
+/** 알맞은 결승선을 이만큼 앞뒤까지 찾는다 */
+const GOAL_REACH = Math.max(...RACE.goal.fits.map((f) => f.reach));
+
+/** 길을 따라 잰 거리. 출발선이 0이다 */
+class Ruler {
   private readonly sums = new Map<number, Float64Array>();
   /** 구간 k 가 시작하는 곳까지의 거리 (구간 0 의 시작이 0) */
   private readonly starts = new Map<number, number>([[0, 0]]);
   private readonly zero: number;
 
-  /** 충전 발판의 자리. s 는 출발선에서 잰 거리, d 는 길 중심에서 왼쪽으로 */
-  readonly pads: readonly { s: number; d: number }[];
-
   constructor(readonly road: Road) {
     this.zero = this.raw(road.xAt(RACE.start), RACE.start);
-    const z = finishZ(road);
-    this.length = this.raw(road.xAt(z), z) - this.zero;
-    this.pads = extrasOf(road).pads.map((p) => ({ s: this.raw(road.xAt(p.z), p.z) - this.zero, d: p.d }));
   }
 
   /** 구간 안에서 점마다의 누적 거리 */
@@ -105,6 +130,21 @@ export class Course {
       z: lerp(r.z[lo]!, r.z[lo + 1]!, t) - Math.sin(heading) * d,
       heading,
     };
+  }
+}
+
+/** 출발선에서 결승선까지의 코스. 순위와 남은 거리는 모두 길을 따라 잰 거리로 계산한다 */
+export class Course extends Ruler {
+  /** 출발선에서 결승선까지 */
+  readonly length: number;
+  /** 충전 발판의 자리. s 는 출발선에서 잰 거리, d 는 길 중심에서 왼쪽으로 */
+  readonly pads: readonly { s: number; d: number }[];
+
+  constructor(road: Road) {
+    super(road);
+    const z = finishZ(road);
+    this.length = this.at(road.xAt(z), z);
+    this.pads = extrasOf(road).pads.map((p) => ({ s: this.at(road.xAt(p.z), p.z), d: p.d }));
   }
 
   /** s 에 공사로 막힌 곳이 없는 차로만 남긴다. 바로 앞에서 막히기 시작하는 차로도 뺀다 */

@@ -80,9 +80,10 @@ export interface Snapshot {
 }
 
 const VERSION = 1;
+// z 는 가장 먼 결승선(길을 따라 50,000m)과 그 뒤로 달리는 거리까지 들어간다. 이만큼 멀어도 float32 의 오차는 4mm 다
 const FLOATS = [
   // [이름, 가장 작은 값, 가장 큰 값]
-  ['x', -1e5, 1e5], ['y', -500, 500], ['z', -2000, 20000], ['vx', -130, 130], ['vy', -60, 60], ['vz', -130, 130],
+  ['x', -1e5, 1e5], ['y', -500, 500], ['z', -2000, 60000], ['vx', -130, 130], ['vy', -60, 60], ['vz', -130, 130],
   ['heading', -4, 4], ['yawRate', -12, 12], ['steer', -1, 1], ['driftAmount', 0, 1], ['driftTime', 0, 1e4], ['boost', 0, 4.01],
 ] as const;
 const KEYS = [['throttle', 0, 1], ['brake', 0, 1], ['steer', -1, 1]] as const;

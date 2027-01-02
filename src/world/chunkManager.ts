@@ -63,6 +63,7 @@ export class ChunkManager {
   private readonly indices = LOD_CELLS.map((_, i) => new THREE.BufferAttribute(groundIndex(i), 1));
   private local: Terrain | null = null; // 일꾼을 못 쓸 때
   private walled = false;
+  private finish: number | null = null;
   private epoch = 0;
   private ox = 0;
   private oz = 0;
@@ -93,14 +94,21 @@ export class ChunkManager {
     this.workers.push(slot);
   }
 
-  setSeed(seed: number, walled: boolean): void {
+  setSeed(seed: number, walled: boolean, finish: number | null = null): void {
     this.seed = seed;
     this.walled = walled;
+    this.finish = finish;
     this.epoch++;
     this.pending.clear();
     this.ready.length = 0;
     this.local = null;
     for (const key of [...this.loaded.keys()]) this.unload(key);
+  }
+
+  /** 결승선만 옮긴다. 이미 만든 청크는 그대로 두므로, 차가 결승선 근처에 없을 때(출발 전)만 부른다 */
+  setFinish(finish: number | null): void {
+    this.finish = finish;
+    this.local = null;
   }
 
   setOrigin(x: number, z: number): void {
@@ -182,9 +190,9 @@ export class ChunkManager {
     const slot = this.workers.reduce<(typeof this.workers)[number] | null>((a, b) => (!a || b.busy < a.busy ? b : a), null);
     if (slot) {
       slot.busy++;
-      slot.worker.postMessage({ epoch: this.epoch, seed: this.seed, walled: this.walled, cx, cz, lod } satisfies ChunkRequest);
+      slot.worker.postMessage({ epoch: this.epoch, seed: this.seed, walled: this.walled, finish: this.finish, cx, cz, lod } satisfies ChunkRequest);
     } else {
-      this.local ??= new Terrain(this.seed, this.walled);
+      this.local ??= new Terrain(this.seed, this.walled, this.finish);
       this.ready.push(generateChunk(this.local, cx, cz, lod));
     }
   }

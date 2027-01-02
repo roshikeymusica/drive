@@ -4,7 +4,7 @@ import type { CarInput, CarState } from '../vehicle/physics';
 import { Driver } from './driver';
 import type { Rivals } from './field';
 import type { Race } from './race';
-import { Track } from './track';
+import { trackOf, type Track } from './track';
 
 /** 결승선을 통과한 내 차를 AI 운전사에게 맡긴다 */
 export class Autopilot {
@@ -14,7 +14,7 @@ export class Autopilot {
   private tick = 0;
 
   constructor(private readonly race: Race, private readonly field: Rivals | null, car: CarState, seed: number) {
-    this.track = field?.track ?? new Track(race.course);
+    this.track = field?.track ?? trackOf(race.course);
     this.driver = new Driver(seed, AI.count, 'normal', this.track, defaultTuning(), this.track.aside(race.me.dist, car.x, car.z));
   }
 

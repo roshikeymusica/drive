@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { Shot } from '../audio/sound';
 import { approach } from '../core/math';
 import { seedFromText } from '../core/random';
-import { Picker, type Choice } from '../ui/picker';
+import { Picker, type Choice, type Option, type PickStep } from '../ui/picker';
 import type { CarInput, CarState, Ground } from '../vehicle/physics';
 import type { Course, Pose } from '../world/gen/course';
 import type { Road } from '../world/gen/road';
@@ -32,6 +32,10 @@ export interface Handlers {
   /** Duel 에서 친구 상대, AI 상대로 넘어간다 */
   onFriend: () => void;
   onAi: () => void;
+  /** 지금 맵에서 결승선만 옮긴다. goal 은 정하고 싶은 거리(m)이고, null 이면 기본 자리 */
+  onGoal: (goal: number | null) => { course: Course; ground: Ground };
+  /** 출발 자리가 바뀌어 내 차를 옮긴다 */
+  onPlace: (pose: Pose) => void;
   onSound: (shot: Shot) => void;
   /** 내 차가 다른 차와 부딪혔을 때. speed 는 부딪힌 빠르기(m/s) */
   onCrash: (speed: number) => void;
@@ -42,7 +46,7 @@ export class MatchUi {
   readonly ready = new Picker($('#ready'));
   readonly result = new Picker($('#result'));
 
-  openReady(title: string, about: string, choices: readonly Choice[], best: readonly BestTime[] | null = null, at = 0): void {
+  openReady(title: string, about: string, choices: readonly Choice[], best: readonly BestTime[] | null = null, at: number | null = 0, options: readonly Option[] = []): void {
     $('#ready h1').textContent = title;
     $('#ready-about').textContent = about;
     const box = $('#records');
@@ -59,7 +63,8 @@ export class MatchUi {
     }));
     this.friend(false);
     this.showMap(true);
-    this.ready.show(choices, at);
+    $('#ready .options').hidden = options.length === 0;
+    this.ready.show(choices, at, options);
   }
 
   /** 이번 맵의 성격과 시간대, 날씨 */
@@ -120,7 +125,7 @@ export abstract class Match implements Play {
   readonly match = true;
   protected race: Race | null = null;
   private field: Rivals | null = null;
-  private ground: Ground | null = null;
+  protected ground: Ground | null = null;
   private readonly hud = $('#race');
   private readonly rank = $('#rank');
   private readonly rankNow = $('#rank b');
@@ -137,7 +142,7 @@ export abstract class Match implements Play {
   private boosting = false;
   private full = false;
   /** 다음 맵에서는 준비 화면 없이 바로 카운트다운 */
-  private again = false;
+  protected again = false;
   private time = 0;
   private since = 0;
   private counted = 0;
@@ -148,7 +153,7 @@ export abstract class Match implements Play {
   private skipped = false;
   private announced = false;
   /** 통과하거나 포기한 순간의 순위표 */
-  private table: Standing[] | null = null;
+  protected table: Standing[] | null = null;
   private pilot: Autopilot | null = null;
   private cam: FinishCam | null = null;
   private goal: Pose | null = null;
@@ -334,7 +339,7 @@ export abstract class Match implements Play {
     if (this.done > SKIP_AFTER) this.skipped = true;
   }
 
-  pick(step: -1 | 1 | 'ok'): void {
+  pick(step: PickStep): void {
     (this.ui.ready.shown ? this.ui.ready : this.ui.result).pick(step);
   }
 
