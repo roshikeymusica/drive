@@ -130,9 +130,17 @@ const NIGHT_GLSL = /* glsl */ `
       float far = max(length(l), 0.5);
       l /= far;
       vec2 dir = vec2(sin(uHeads[i].w), cos(uHeads[i].w));
+      // 후미등이 차 뒤쪽 바닥을 붉게 비춘다
+      vec3 tail = p - uHeads[i].xyz + vec3(dir.x, 0.0, dir.y) * 4.25;
+      float td = dot(tail, tail);
+      if (td < 100.0) {
+        float fade = 1.0 - td / 100.0;
+        sum += vec3(1.0, 0.07, 0.03) * fade * fade * smoothstep(-0.15, 0.5, -dot(tail.xz, dir) / sqrt(td + 0.01)) * 1.6 / (td + 1.2);
+      }
       float ahead = dot(normalize(l.xz + 1e-5), dir);
       if (ahead < 0.6) continue;
-      float beam = smoothstep(0.78, 0.985, ahead) * (1.0 - smoothstep(0.03, 0.16, l.y));
+      // 한가운데의 밝은 빛과, 옆으로 옅게 퍼지는 빛
+      float beam = (smoothstep(0.78, 0.985, ahead) + 0.07 * smoothstep(0.6, 0.85, ahead)) * (1.0 - smoothstep(0.03, 0.16, l.y));
       // 길바닥은 빛을 거의 눕혀서 받지만, 그래도 보이게 바닥에 닿는 빛을 늘려 준다
       float face = 0.3 + 0.7 * max(dot(n, -l), 0.0);
       sum += vec3(1.0, 0.93, 0.8) * beam * face * smoothstep(0.5, 9.0, far) * 9.0 * (1.0 + 1.3 * uVeil.a) / (1.0 + far * far / 4200.0);

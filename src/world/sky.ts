@@ -39,7 +39,8 @@ export class Sky {
               float star = smoothstep(0.22, 0.0, length(fract(q) - 0.25 - h * 0.5)) * step(0.965, h.x);
               c += vec3(0.8, 0.9, 1.0) * star * (0.3 + h.y) * (1.0 - a) * (1.0 - uVeil.a) * smoothstep(0.03, 0.25, d.y);
             }
-            c += uSunLight * uDisc * (smoothstep(0.99978, 0.99984, mu) * 16.0 + pow(max(mu, 0.0), 1400.0) * 0.5) * (1.0 - a * 0.7) * (1.0 - smoothstep(0.0, 0.6, uVeil.a));
+            // 달은 땅을 비추는 빛보다 훨씬 밝게 보인다
+            c += uSunLight * (1.0 + 2.0 * uNight) * uDisc * (smoothstep(0.99978, 0.99984, mu) * 16.0 + pow(max(mu, 0.0), 1400.0) * 0.5) * (1.0 - a * 0.7) * (1.0 - smoothstep(0.0, 0.6, uVeil.a));
           }
           gl_FragColor = vec4(min(c, 300.0), 1.0);
         }`,

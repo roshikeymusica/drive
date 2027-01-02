@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { indoor, night } from '../world/atmosphere';
 import { LOOK } from '../config/look';
 import type { Quality } from './quality';
 
@@ -99,11 +100,11 @@ export class Pipeline {
     tScene: { value: null }, tDepth: { value: null }, tBloom: { value: null }, tAo: { value: null },
     uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() },
     uCars: { value: Array.from({ length: MAX_CARS }, () => new THREE.Matrix4()) }, uCount: { value: 1 }, uBlur: { value: 0 }, uFrame: { value: 0 },
-    uSharp: { value: new THREE.Vector3() },
+    uSharp: { value: new THREE.Vector3() }, uNight: night.uNight, uIndoor: indoor.uIndoor,
   }, /* glsl */ `
     ${DEPTH_GLSL}
     uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tAo;
-    uniform mat4 uInvView; uniform mat4 uPrev; uniform mat4 uCars[${MAX_CARS}]; uniform int uCount; uniform float uBlur; uniform float uFrame; uniform vec3 uSharp;
+    uniform mat4 uInvView; uniform mat4 uPrev; uniform mat4 uCars[${MAX_CARS}]; uniform int uCount; uniform float uBlur; uniform float uFrame; uniform vec3 uSharp; uniform float uNight; uniform vec4 uIndoor;
     vec3 worldAt(vec2 uv) { return (uInvView * vec4(viewAt(uv), 1.0)).xyz; }
     // 같이 달리는 차는 카메라와 같이 움직이니 번지면 안 된다
     bool onCar(vec3 w) {
@@ -154,7 +155,8 @@ export class Pipeline {
       // 색 보정: 어두운 곳은 보랏빛, 밝은 곳은 금빛
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, ${LOOK.saturation.toFixed(3)});
-      c += vec3(0.010, 0.002, 0.020) * (1.0 - smoothstep(0.0, 0.35, l));
+      float lift = mix(1.0, ${LOOK.lift.toFixed(3)}, max(uNight, uIndoor.w));
+      c += vec3(0.010, 0.002, 0.020) * lift * (1.0 - smoothstep(0.0, 0.35, l));
       c *= mix(vec3(0.98, 0.97, 1.06), vec3(1.03, 1.0, 0.95), smoothstep(0.1, 0.7, l));
       c = clamp(c, 0.0, 1.0);
       c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));

@@ -9,6 +9,8 @@ export const LOOK = {
   bloom: 0.075,
   saturation: 1.1,
   vignette: 0.32,
+  /** 그늘에 도는 보랏빛이 밤과 터널에서 남는 정도. 그대로 두면 검은 곳이 밝게 떠 보인다 */
+  lift: 0.06,
 } as const;
 
 type RGB = readonly [number, number, number];
@@ -26,7 +28,8 @@ export const TIME_LOOK: Record<TimeId, {
 }> = {
   dusk: { elevation: 5.2, power: 20, redness: 1.45, ozone: 2.6, haze: 1.1, veil: [0.5, 0.36, 0.33], dim: 1, night: 0 },
   dawn: { elevation: 3.2, power: 15, redness: 0.85, ozone: 2.4, haze: 0.45, veil: [0.36, 0.42, 0.52], dim: 0.85, night: 0 },
-  night: { elevation: 34, power: 1.7, redness: 1, ozone: 1.2, haze: 0.4, veil: [0.085, 0.105, 0.15], dim: 0.12, night: 1 },
+  // 달빛은 윤곽만 겨우 보일 만큼이고, 길은 전조등과 가로등이 비춘다
+  night: { elevation: 34, power: 0.55, redness: 0.8, ozone: 1, haze: 0.4, veil: [0.024, 0.028, 0.036], dim: 0.04, night: 1 },
 };
 
 /** 날씨마다 다른 빛과 안개 */
