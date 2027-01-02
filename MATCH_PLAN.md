@@ -694,7 +694,7 @@ Free 를 뺀 모드에만 넣는다.
 
 ## 3단계에서 만든 것
 
-- **IP 가 읽히는지 먼저 시험했다.** 리눅스 안에 가짜 인터넷(공유기 둘, 집 셋, STUN 과 TURN)을 만들어 Chromium 과 Firefox 를 이었다. Chromium 끼리와, 둘을 섞은 두 방향이 모두 같은 결과였다. Firefox 끼리와 Safari 는 시험하지 못했다.
+- **IP 가 읽히는지 먼저 시험했다.** 리눅스 안에 가짜 인터넷(공유기 둘, 집 셋, STUN 과 TURN)을 만들어 Chromium 과 Firefox 를 이었다. Chromium 끼리, Firefox 끼리, 둘을 섞은 두 방향이 모두 같은 결과였다. Safari 는 시험하지 못했다.
 
 | 연결 방식 | 상대의 공인 IP |
 |---|---|
