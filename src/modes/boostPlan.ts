@@ -1,6 +1,6 @@
 import { RACE } from '../config/race';
 import type { Tuning } from '../config/tuning';
-import { DEG } from '../core/math';
+import { DEG, lerp } from '../core/math';
 import type { Track } from './track';
 
 const STEP = 8; // 길을 재 두는 간격 (m)
@@ -22,9 +22,9 @@ export class BoostPlan {
   private readonly limit: Float64Array;
   private readonly bend: Float64Array;
 
-  constructor(track: Track, private readonly t: Tuning, grip: number, private readonly drift: number) {
+  constructor(track: Track, private readonly t: Tuning, grip: number, private readonly drift: number, racingLine: number) {
     const n = Math.ceil(track.course.length / STEP) + 1;
-    this.bend = Float64Array.from({ length: n }, (_, i) => Math.abs(track.curvature(i * STEP)));
+    this.bend = Float64Array.from({ length: n }, (_, i) => Math.abs(racingLine > 0 ? lerp(track.curvature(i * STEP), track.racingLine(i * STEP).bend, racingLine) : track.curvature(i * STEP)));
     this.limit = this.bend.map((k) => Math.sqrt(grip / Math.max(k, 1e-4)));
     for (let i = n - 2; i >= 0; i--) this.limit[i] = Math.min(this.limit[i]!, Math.sqrt(this.limit[i + 1]! ** 2 + 2 * BRAKE * STEP));
   }

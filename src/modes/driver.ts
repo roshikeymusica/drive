@@ -16,6 +16,7 @@ const SIDE = 2.5; // 옆으로 이만큼 떨어지면 안 닿는다
 const LONG = 4.6; // 차 길이에 조금 더한 것
 const HOLD = 10.4; // 드리프트 중에 버티는 미끄럼 각도. 바가 차는 각도(RACE.boost.minSlip)보다 조금 크다
 const SHARP = 14; // 바를 채울 수 없을 때는 이만큼 도는 커브에서만 미끄러진다 (m/s²)
+const ALONE = 12; // 앞뒤로 이만큼 비어 있어야 레이싱 라인으로 달린다
 const MILD = 7; // 바가 거의 찼을 때 드리프트하는 완만한 커브
 
 /** 차마다 다른 성격. 시드로 정해진다 */
@@ -40,6 +41,8 @@ export class Driver {
   private hold = 0;
   private corner = 0;
   private entering = 0;
+  /** 지금 레이싱 라인을 따라가는 정도 0..1. 주변에 차가 있으면 차로로 돌아간다 */
+  private racing = 0;
   private readonly plan: BoostPlan;
   /** 부스트를 쓸 수 있는데 아직 안 쓰고 있는 시간. 음수면 이번 기회는 놓친다 */
   private wait = 0;
@@ -61,13 +64,14 @@ export class Driver {
       slip: lerp(slip[0], slip[1], r(4)),
     };
     this.line = this.goal = d;
-    this.plan = new BoostPlan(track, t, LEVELS[level].slide * this.is.skill, LEVELS[level].drift);
+    this.plan = new BoostPlan(track, t, LEVELS[level].slide * this.is.skill, LEVELS[level].drift, LEVELS[level].racingLine);
   }
 
   /** 복귀한 뒤에는 그 자리의 차로부터 다시 시작한다 */
   reset(d: number): void {
     this.line = this.goal = d;
     this.hold = 1;
+    this.racing = 0;
     this.entering = 0;
   }
 
@@ -77,11 +81,23 @@ export class Driver {
     const v = Math.hypot(car.vx, car.vz);
     this.corner = track.cornerAfter(me.s, this.corner);
 
-    this.chooseLane(dt, me, others, v);
-    // 길 중심의 곡률을 지금 달리는 선의 곡률로 바꾼다
+    const { racingLine } = LEVELS[this.level];
+    const clear = racingLine > 0 && !others.some((o) => {
+      const gap = o.s - me.s;
+      return Math.abs(gap) < ALONE || (gap > 0 && gap - LONG < (v - o.v) * 2);
+    });
+    this.racing = clamp(this.racing + (clear ? dt : -dt) * 0.8, 0, racingLine);
+    if (clear) {
+      // 차로로 돌아가야 할 때 지금 있는 곳에서 이어 가도록 맞춰 둔다
+      this.line = me.d;
+      this.goal = AI.lanes.reduce((a, b) => (Math.abs(b - me.d) < Math.abs(a - me.d) ? b : a));
+    } else this.chooseLane(dt, me, others, v);
+    /** 앞으로 지나갈 자리와, 그 선의 곡률 */
+    const path = (s: number) => lerp(this.line, track.racingLine(s).side, this.racing);
     const bend = (s: number) => {
       const k = track.curvature(s);
-      return k / (1 - k * this.line);
+      const lane = k / (1 - k * this.line);
+      return this.racing > 0 ? lerp(lane, track.racingLine(s).bend, this.racing) : lane;
     };
 
     // ---- 드리프트: 바가 찰 만큼 도는 커브면 완만해도 시작하고, 옆에 차가 있으면 하지 않는다
@@ -102,7 +118,7 @@ export class Driver {
 
     // ---- 핸들: 앞쪽 선 위의 목표점을 향한다
     const look = sliding ? 7 + v * 0.38 : 8 + v * 0.45;
-    const aim = track.course.spot(me.s + look, this.line);
+    const aim = track.course.spot(me.s + look, path(me.s + look));
     const way = Math.atan2(aim.x - car.x, aim.z - car.z);
     const far = Math.hypot(aim.x - car.x, aim.z - car.z);
     let steer: number;
@@ -118,7 +134,7 @@ export class Driver {
       if (this.entering > 0) steer = side * Math.max(Math.abs(steer), 0.35);
       else if (Math.abs(on) < need * 0.9) steer = clamp(steer, -0.13, 0.13);
       // 바가 차는 각도 아래로 펴지지 않게 버틴다. 안쪽으로 너무 파고들면 놓아준다
-      else if (!full && (me.d - this.line) * Math.sign(on) < 1.5) steer = Math.sign(on) * Math.max(steer * Math.sign(on), HOLD / (t.driftAngle * powered));
+      else if (!full && (me.d - path(me.s)) * Math.sign(on) < 1.5) steer = Math.sign(on) * Math.max(steer * Math.sign(on), HOLD / (t.driftAngle * powered));
     } else {
       const angle = wrapAngle(way - car.heading);
       const want = (2 * Math.sin(clamp(angle, -1.5, 1.5)) * v) / far;

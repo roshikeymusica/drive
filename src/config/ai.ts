@@ -22,18 +22,20 @@ export const LEVELS: Record<Level, {
   slide: number;
   /** 부스트를 쓸 자리를 이만큼 앞까지 견줘 본다 (초) */
   foresight: number;
+  /** 길이 비었을 때 바깥-안-바깥으로 도는 정도 0..1. 0 이면 차로를 지킨다 */
+  racingLine: number;
 }> = {
   easy: {
     name: '쉬움', skill: [0.42, 0.58], slip: [0.05, 0.14], boostDelay: [0.8, 4], boostMiss: 0.3,
-    drift: 9, slide: 20, foresight: 2,
+    drift: 9, slide: 20, foresight: 2, racingLine: 0.25,
   },
   normal: {
     name: '보통', skill: [0.58, 0.76], slip: [0.03, 0.08], boostDelay: [0.1, 0.8], boostMiss: 0,
-    drift: 10, slide: 24, foresight: 3,
+    drift: 10, slide: 24, foresight: 3, racingLine: 0.35,
   },
   hard: {
     name: '어려움', skill: [0.84, 0.95], slip: [0.01, 0.04], boostDelay: [0, 0.3], boostMiss: 0,
-    drift: 11, slide: 27, foresight: 4,
+    drift: 11, slide: 27, foresight: 4, racingLine: 0.6,
   },
 };
 
