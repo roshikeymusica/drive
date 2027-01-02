@@ -2,6 +2,7 @@ import { AI, LEVELS, type Level } from '../config/ai';
 import { RACE } from '../config/race';
 import type { Tuning } from '../config/tuning';
 import { DEG, clamp, lerp, wrapAngle } from '../core/math';
+import { BoostPlan } from './boostPlan';
 import { hash } from '../core/random';
 import type { CarInput, CarState } from '../vehicle/physics';
 import type { Racer } from './race';
@@ -13,6 +14,8 @@ export interface Seen { s: number; d: number; v: number }
 const BRAKE = 18; // 이만큼 줄일 수 있다고 보고 미리 밟는다 (m/s²)
 const SIDE = 2.5; // 옆으로 이만큼 떨어지면 안 닿는다
 const LONG = 4.6; // 차 길이에 조금 더한 것
+const HOLD = 11; // 드리프트 중에 버티는 미끄럼 각도. 바가 차는 각도(RACE.boost.minSlip)보다 조금 크다
+const SHARP = 9; // 바를 채울 수 없을 때는 이만큼 도는 커브에서만 미끄러진다 (m/s²)
 
 /** 차마다 다른 성격. 시드로 정해진다 */
 export interface Character {
@@ -36,6 +39,7 @@ export class Driver {
   private hold = 0;
   private corner = 0;
   private entering = 0;
+  private readonly plan: BoostPlan;
   /** 부스트를 쓸 수 있는데 아직 안 쓰고 있는 시간. 음수면 이번 기회는 놓친다 */
   private wait = 0;
   private decided = -1;
@@ -56,6 +60,7 @@ export class Driver {
       slip: lerp(slip[0], slip[1], r(4)),
     };
     this.line = this.goal = d;
+    this.plan = new BoostPlan(track, t, LEVELS[level].slide * this.is.skill, LEVELS[level].drift);
   }
 
   /** 복귀한 뒤에는 그 자리의 차로부터 다시 시작한다 */
@@ -70,8 +75,6 @@ export class Driver {
     const { track, t } = this;
     const v = Math.hypot(car.vx, car.vz);
     this.corner = track.cornerAfter(me.s, this.corner);
-    const next = track.corners[this.corner];
-    const inCorner = next !== undefined && me.s >= next.from - v * 0.25;
 
     this.chooseLane(dt, me, others, v);
     // 길 중심의 곡률을 지금 달리는 선의 곡률로 바꾼다
@@ -80,14 +83,20 @@ export class Driver {
       return k / (1 - k * this.line);
     };
 
-    // ---- 드리프트: 급커브에 들어갈 때 시작하고, 옆에 차가 있으면 하지 않는다
+    // ---- 드리프트: 바가 찰 만큼 도는 커브면 완만해도 시작하고, 옆에 차가 있으면 하지 않는다
     const beside = others.some((o) => Math.abs(o.s - me.s) < 7 && Math.abs(o.d - me.d) < 3.6);
     // 길에 서 있거나 아주 느린 차가 앞에 있으면 미끄러지지 않고 조심해서 지나간다
     const hazard = others.some((o) => o.s > me.s - 2 && o.s - me.s < 150 && o.v < v * 0.5 && v - o.v > 12);
     const sliding = car.driftAmount > 0.5 || this.entering > 0;
     const turnNow = bend(me.s + v * 0.2);
-    if (!car.drifting && this.entering <= 0 && inCorner && me.s < next.to - 25 && !beside && !hazard && car.paved && car.scrape === 0
-      && v > RACE.boost.minSpeed && Math.abs(turnNow) * v * v > 7) this.entering = 0.5;
+    const turnSoon = bend(me.s + v * 0.7);
+    const { drift, slide } = LEVELS[this.level];
+    const side = Math.sign(turnNow);
+    // 가득 찼거나 쓰는 중이면 더 모을 수 없으니, 빨리 도는 데 필요한 급커브에서만 미끄러진다
+    const full = car.boost > 0.6 || racer.boost.charge >= 1;
+    const need = full ? Math.max(drift, SHARP) : drift;
+    if (!car.drifting && this.entering <= 0 && turnSoon * side * v * v > need * 0.8 && !beside && !hazard && car.paved && car.scrape === 0
+      && v > RACE.boost.minSpeed && Math.abs(turnNow) * v * v > need) this.entering = 0.5;
     if (this.entering > 0) this.entering = car.drifting && Math.abs(car.slip) > 9 * DEG ? 0 : this.entering - dt;
 
     // ---- 핸들: 앞쪽 선 위의 목표점을 향한다
@@ -104,8 +113,11 @@ export class Driver {
       const powered = this.entering > 0 ? 1 : lerp(t.driftCoastAngle, 1, this.keys.throttle);
       steer = clamp(slip / (t.driftAngle * DEG * powered), -1, 1);
       // 커브가 끝나면 핸들을 풀어야 드리프트가 끝난다
-      if (this.entering <= 0 && (!inCorner || me.s > next.to - 15)) steer = clamp(steer, -0.13, 0.13);
-      if (this.entering > 0) steer = Math.sign(next?.side ?? turnNow) * Math.max(Math.abs(steer), 0.45);
+      const on = bend(me.s + v * 0.25) * v * v;
+      if (this.entering > 0) steer = side * Math.max(Math.abs(steer), 0.35);
+      else if (Math.abs(on) < need * 0.9) steer = clamp(steer, -0.13, 0.13);
+      // 바가 차는 각도 아래로 펴지지 않게 버틴다. 안쪽으로 너무 파고들면 놓아준다
+      else if (!full && (me.d - this.line) * Math.sign(on) < 1.5) steer = Math.sign(on) * Math.max(steer * Math.sign(on), HOLD / (t.driftAngle * powered));
     } else {
       const angle = wrapAngle(way - car.heading);
       const want = (2 * Math.sin(clamp(angle, -1.5, 1.5)) * v) / far;
@@ -115,7 +127,8 @@ export class Driver {
 
     // ---- 속도: 앞쪽 커브마다, 거기서 낼 수 있는 속도로 지금부터 줄일 수 있는지 본다
     let limit = Infinity;
-    const grip = t.corneringGrip * this.is.skill;
+    // 드리프트하면 그냥 돌 때보다 빠르게 돌 수 있다. 미끄러질 수 없을 때는 그만큼 줄인다
+    const grip = (beside || hazard ? t.corneringGrip : slide) * this.is.skill;
     // 가끔 커브를 잘못 보고 조금 빠르게 들어간다
     const wrong = hash(this.seed, this.id, this.corner, 902) < this.is.slip ? 1.35 : 1;
     for (let a = 0; a < 230; a += 10) {
@@ -145,31 +158,27 @@ export class Driver {
       brake: v > limit + 1 ? 1 : 0,
       steer,
       handbrake: this.entering > 0,
-      boost: racer.finish === null && this.wantsBoost(dt, car, me, racer, inCorner, v < limit - 0.5),
+      boost: racer.finish === null && this.wantsBoost(dt, car, me, racer, v, v < limit - 0.5),
     };
     return this.keys;
   }
 
-  /** 커브를 빠져나와 앞이 곧을 때 쓴다. 쉬움 난이도는 늦거나 놓친다 */
-  private wantsBoost(dt: number, car: CarState, me: Seen, racer: Racer, inCorner: boolean, open: boolean): boolean {
+  /** 지금 쓰는 것이 조금 뒤에 쓰는 것보다 이득일 때 쓴다. 쉬움 난이도는 늦거나 놓친다 */
+  private wantsBoost(dt: number, car: CarState, me: Seen, racer: Racer, v: number, open: boolean): boolean {
     if (car.boost > 0 || racer.boost.charge < 1) {
       this.wait = 0;
       return false;
     }
-    const next = this.track.corners[this.corner];
-    if (inCorner || car.drifting || !open || (next && next.from - me.s < AI.clear)) {
-      this.wait = 0;
-      return false;
-    }
+    const { boostDelay, boostMiss, foresight } = LEVELS[this.level];
     // 급커브와 급커브 사이가 기회 한 번이다
     if (this.decided !== this.corner) {
-      const { boostDelay, boostMiss } = LEVELS[this.level];
       this.decided = this.corner;
       this.delay = lerp(boostDelay[0], boostDelay[1], hash(this.seed, this.id, this.corner, 903));
       this.miss = hash(this.seed, this.id, this.corner, 904) < boostMiss;
     }
     this.wait += dt;
-    return !this.miss && this.wait >= this.delay;
+    if (this.miss || this.wait < this.delay || !open) return false;
+    return this.plan.now(me.s, v, foresight);
   }
 
   /** 빈 차로를 골라 목표를 서서히 옮긴다 */

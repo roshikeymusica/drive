@@ -13,7 +13,7 @@ const SHARP = 1 / 260;
 const EDGE = 1 / 420;
 
 /** 한쪽으로 굽은 급커브 하나 */
-export interface Corner { from: number; to: number; side: 1 | -1 }
+export interface Corner { from: number; to: number }
 
 /** 길의 굽은 정도를 미리 재 둔 것. AI 12대가 계산할 때마다 길을 다시 뒤지지 않게 한다 */
 export class Track {
@@ -29,12 +29,12 @@ export class Track {
     }
     const corners: Corner[] = [];
     for (let i = 0; i < n; i++) {
-      const side = Math.sign(this.bend[i]!) as 1 | -1;
+      const side = Math.sign(this.bend[i]!);
       if (Math.abs(this.bend[i]!) < EDGE) continue;
       const from = i;
       let most = 0;
       while (i < n && this.bend[i]! * side >= EDGE) most = Math.max(most, Math.abs(this.bend[i++]!));
-      if (most >= SHARP) corners.push({ from: from * STEP - BEFORE, to: i * STEP - BEFORE, side });
+      if (most >= SHARP) corners.push({ from: from * STEP - BEFORE, to: i * STEP - BEFORE });
       i--;
     }
     this.corners = corners;

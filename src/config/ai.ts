@@ -3,7 +3,7 @@ import { LANE_WIDTH } from '../world/gen/width';
 export type Level = 'easy' | 'normal' | 'hard';
 
 /**
- * AI 의 시작값. 난이도는 실력의 범위와 부스트를 놓치는 정도만 바꾼다.
+ * AI 의 시작값. 난이도는 실력의 범위와, 드리프트로 바를 모으고 부스트를 쓰는 솜씨만 바꾼다.
  * 플레이어의 위치를 보고 빨라지거나 느려지지 않는다.
  */
 export const LEVELS: Record<Level, {
@@ -16,10 +16,25 @@ export const LEVELS: Record<Level, {
   boostDelay: readonly [number, number];
   /** 쓸 기회를 한 번 놓치는 확률 */
   boostMiss: number;
+  /** 이만큼 옆으로 도는 커브면 드리프트한다 (m/s²). 작을수록 완만한 커브에서도 바를 모은다 */
+  drift: number;
+  /** 드리프트로 커브를 돌 때 쓰는 접지 (m/s²). 그냥 돌 때의 corneringGrip 보다 커서 더 빠르게 돈다 */
+  slide: number;
+  /** 부스트를 쓸 자리를 이만큼 앞까지 견줘 본다 (초) */
+  foresight: number;
 }> = {
-  easy: { name: '쉬움', skill: [0.42, 0.58], slip: [0.05, 0.14], boostDelay: [0.8, 4], boostMiss: 0.3 },
-  normal: { name: '보통', skill: [0.58, 0.76], slip: [0.03, 0.08], boostDelay: [0.1, 0.8], boostMiss: 0 },
-  hard: { name: '어려움', skill: [0.78, 0.95], slip: [0.01, 0.04], boostDelay: [0, 0.3], boostMiss: 0 },
+  easy: {
+    name: '쉬움', skill: [0.42, 0.58], slip: [0.05, 0.14], boostDelay: [0.8, 4], boostMiss: 0.3,
+    drift: 9, slide: 20, foresight: 2,
+  },
+  normal: {
+    name: '보통', skill: [0.58, 0.76], slip: [0.03, 0.08], boostDelay: [0.1, 0.8], boostMiss: 0,
+    drift: 8, slide: 22, foresight: 4,
+  },
+  hard: {
+    name: '어려움', skill: [0.78, 0.95], slip: [0.01, 0.04], boostDelay: [0, 0.3], boostMiss: 0,
+    drift: 7.5, slide: 24, foresight: 6,
+  },
 };
 
 export const AI = {
@@ -28,8 +43,6 @@ export const AI = {
   lanes: [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((n) => n * LANE_WIDTH),
   /** 운전 판단을 하는 간격 (물리 계산 횟수) */
   think: 4,
-  /** 부스트를 쓰기 전에 급커브가 없어야 하는 앞쪽 거리 */
-  clear: 150,
   /** 막혀서 이만큼 못 움직이면 R 처럼 복귀한다 (초) */
   stuck: 2.5,
 } as const;

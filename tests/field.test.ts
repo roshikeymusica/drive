@@ -5,7 +5,6 @@ import { defaultTuning } from '../src/config/tuning';
 import { seedFromText } from '../src/core/random';
 import { Field } from '../src/modes/field';
 import { Race } from '../src/modes/race';
-import { Track } from '../src/modes/track';
 import { createCar, type CarState } from '../src/vehicle/physics';
 import { Course } from '../src/world/gen/course';
 import { RAIL_D } from '../src/world/gen/width';
@@ -36,7 +35,6 @@ describe('AI 레이스', () => {
   it.each(['easy', 'normal', 'hard'] as const)('%s: 모두 도로 안에서 완주하고, 추월하고, 규칙대로 부스트를 쓴다', (level) => {
     for (const name of ['노을', 'Z9']) {
       const { ground, race, field, step } = match(name, level);
-      const track = new Track(race.course);
       const n = field.rivals.length;
       const drifted = Array<number>(n).fill(0);
       const used = Array<number>(n).fill(0);
@@ -44,17 +42,15 @@ describe('AI 레이스', () => {
       const standing = Array<number>(n).fill(0);
       let order: number[] = [];
       let passes = 0;
+      let idleFull = 0;
       let i = 0;
       for (; i < 300 / DT && field.rivals.some((r) => r.racer.finish === null); i++) {
         step();
         field.rivals.forEach((r, k) => {
           const c = r.car;
           const v = Math.hypot(c.vx, c.vz);
-          if (c.boost > was[k]!) {
-            used[k]!++;
-            const next = track.corners[track.cornerAfter(r.racer.dist, 0)];
-            if (next) expect(next.from - r.racer.dist).toBeGreaterThan(AI.clear - 5);
-          }
+          if (c.boost > was[k]!) used[k]!++;
+          if (r.racer.finish === null && r.racer.boost.charge >= 1 && c.boost === 0) idleFull += DT;
           was[k] = c.boost;
           if (c.drifting) drifted[k]! += v * DT;
           if (race.time > 3 && r.racer.finish === null) standing[k] = v < 3 ? standing[k]! + DT : 0;
@@ -71,7 +67,9 @@ describe('AI 레이스', () => {
       expect(passes).toBeGreaterThan(15);
       // 공짜로 채우지 않는다
       used.forEach((u, k) => expect(u * RACE.boost.distance).toBeLessThanOrEqual(drifted[k]!));
-      expect(used.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+      // 바를 부지런히 모으고, 가득 찬 채로 오래 들고 다니지 않는다
+      expect(used.reduce((a, b) => a + b, 0) / n).toBeGreaterThan(level === 'easy' ? 1 : 2);
+      expect(idleFull / n).toBeLessThan(level === 'easy' ? 25 : 10);
     }
   }, 60000);
 
