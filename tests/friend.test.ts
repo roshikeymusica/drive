@@ -4,75 +4,36 @@ import { clamp, wrapAngle } from '../src/core/math';
 import { seedFromText } from '../src/core/random';
 import { Race } from '../src/modes/race';
 import { FriendField } from '../src/net/friendField';
-import { Session, type End, type Link } from '../src/net/session';
+import { Door, Visitor, type End, type Link } from '../src/net/door';
+import { Session } from '../src/net/session';
 import { HIT_MAX, cleanName, packSnapshot, readMsg, readSnapshot, type Snapshot } from '../src/net/wire';
 import { crash, keepInside } from '../src/vehicle/crash';
 import { createCar, stepCar, type CarInput, type CarState } from '../src/vehicle/physics';
 import { Course } from '../src/world/gen/course';
 import { WorldGround } from '../src/world/worldGround';
+import { Wire } from './line';
 
 const DT = 1 / 120;
-const START = 50000;
-
-/** 지연과 손실을 흉내 내는 선. 시간은 test 가 돌린다 */
-class Wire {
-  now = START;
-  cut = false;
-  private seq = 0;
-  private salt = 7;
-  private queue: { at: number; seq: number; run: () => void }[] = [];
-  private order = [0, 0];
-  readonly ends: [Link, Link];
-  /** rtt: 왕복 지연(ms), loss: 잃어버리는 비율 */
-  constructor(public rtt: number, readonly loss = 0) {
-    const make = (i: 0 | 1): Link => ({
-      onText: () => {}, onFast: () => {}, onClose: () => {},
-      // 꼭 가는 길은 잃어버리면 다시 보내느라 늦고, 순서를 지킨다
-      send: (text) => {
-        const at = this.order[i] = Math.max(this.order[i]!, this.now + this.delay() + (this.rand() < this.loss ? this.rtt + 50 : 0));
-        this.put(at, () => this.ends[1 - i]!.onText(text));
-      },
-      fast: (data) => { if (this.rand() >= this.loss) this.put(this.now + this.delay(), () => this.ends[1 - i]!.onFast(data)); },
-      close: () => {},
-    });
-    this.ends = [make(0), make(1)];
-  }
-  rand(): number {
-    this.salt = (this.salt * 48271) % 2147483647;
-    return this.salt / 2147483647;
-  }
-  private delay(): number {
-    return (this.rtt / 2) * (0.9 + this.rand() * 0.3);
-  }
-  private put(at: number, run: () => void): void {
-    if (!this.cut) this.queue.push({ at, seq: this.seq++, run });
-  }
-  to(now: number): void {
-    for (;;) {
-      const next = this.queue.filter((q) => q.at <= now).sort((a, b) => a.at - b.at || a.seq - b.seq)[0];
-      if (!next) break;
-      this.queue.splice(this.queue.indexOf(next), 1);
-      this.now = next.at;
-      next.run();
-    }
-    this.now = now;
-  }
-}
 
 const SKEW = [0, 123456.7]; // 두 컴퓨터의 시계는 서로 다르다
 interface Log { open: (string | null)[]; starts: number[]; ends: End[]; maps: string[] }
 function talk(wire: Wire, versions = ['1', '1'], names = ['가', '나']) {
   const logs: Log[] = [];
   const fields: (FriendField | null)[] = [null, null];
-  const sessions = [0, 1].map((i) => {
-    const log: Log = { open: [], starts: [], ends: [], maps: [] };
-    logs.push(log);
-    return new Session(wire.ends[i]!, i === 0, { name: names[i]!, seed: '노을', version: versions[i]! }, {
+  const clock = (i: number) => () => wire.now + SKEW[i]!;
+  const sessions: Session[] = [];
+  const open = (i: number, link: Link) => {
+    const log = logs[i]!;
+    return sessions[i] = new Session(link, i === 0, { name: names[i]!, seed: '노을' }, {
       onOpen: (s) => log.open.push(s), onMap: (s) => log.maps.push(s), onReady: () => {}, onStart: (at) => log.starts.push(at),
       onHit: (h) => fields[i]?.hit(h), onSnapshot: (s) => fields[i]?.receive(s),
       onFinish: () => {}, onBehind: () => {}, onGiveUp: () => {}, onEnd: (w) => log.ends.push(w),
-    }, () => wire.now + SKEW[i]!);
-  });
+    }, clock(i));
+  };
+  for (const _ of [0, 1]) logs.push({ open: [], starts: [], ends: [], maps: [] });
+  const door = new Door({ version: versions[0]!, full: () => !!sessions[0], onOld: () => logs[0]!.ends.push('old'), admit: (link, who) => open(0, link).welcome(who.name) }, clock(0));
+  door.knock(wire.ends[0]);
+  new Visitor(wire.ends[1], { name: names[1]!, id: 'b', version: versions[1]! }, { onAsk: () => {}, onIn: (link) => open(1, link), onEnd: (w) => logs[1]!.ends.push(w) }, clock(1));
   const wait = (ms: number, on = [true, true]) => {
     const end = wire.now + ms;
     while (wire.now < end) {

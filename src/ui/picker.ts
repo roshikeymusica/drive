@@ -22,7 +22,11 @@ export interface Option {
   off?: boolean;
   step?: (by: -1 | 1) => void;
   /** 직접 적는 칸. Enter 를 누르거나 적용 버튼을 누르면 apply 를 부른다 */
-  edit?: { max: number; hint?: string; unit?: string; numeric?: boolean; apply: (text: string) => void };
+  edit?: {
+    max: number; hint?: string; unit?: string; numeric?: boolean; apply: (text: string) => void;
+    /** Enter 나 적용 버튼으로 끝냈을 때 이어서 하는 일 */
+    enter?: () => void;
+  };
   extra?: { name: string; run: () => void };
 }
 
@@ -197,7 +201,7 @@ export class Picker {
 
   /** 직접 적는 칸. 여는 함수를 돌려준다 */
   private editor(
-    name: string, value: string, { max, hint, unit, numeric, apply }: NonNullable<Option['edit']>, main: HTMLElement, set: HTMLElement,
+    name: string, value: string, { max, hint, unit, numeric, apply, enter }: NonNullable<Option['edit']>, main: HTMLElement, set: HTMLElement,
     button: (text: string, label: string, run: () => void, parent: HTMLElement) => HTMLButtonElement,
   ): () => void {
     const input = document.createElement('input');
@@ -224,10 +228,16 @@ export class Picker {
       }
       done = true;
       apply(text);
+      // 화면이 새로 그려지지 않았으면 이 칸을 이어서 쓴다
+      if (input.isConnected) {
+        done = false;
+        value = text;
+      }
     };
     const finish = () => {
       commit(true);
       if (input.isConnected) main.focus();
+      enter?.();
     };
     const go = button('적용', `${name} 적용`, finish, set);
     go.className = 'apply';

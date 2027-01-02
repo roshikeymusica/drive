@@ -133,6 +133,7 @@ export class Fleet {
     this.close.length = 0;
     this.group.visible = rivals.length > 0 && this.ready;
     if (!this.group.visible) return;
+    const used = new Set<BoostFx>();
     const counts = { near: 0, far: 0 };
     let shades = 0;
     camera.getWorldDirection(this.ahead);
@@ -145,6 +146,7 @@ export class Fleet {
         m.fx.breakTrail();
         this.motions.set(r, m);
       }
+      used.add(m.fx);
       const { motion, shown, body } = m;
       interpolateCar(shown, r.before, r.car, alpha);
       motion.update(shown, t, dt);
@@ -176,6 +178,8 @@ export class Fleet {
         if (kind === 'brake') mesh.setColorAt(n, this.color.setScalar(r.braking ? BRAKING : 1));
       }
     });
+    // 나간 차의 불꽃은 끈다
+    for (const f of this.fx) if (!used.has(f)) f.group.visible = false;
     near.sort((a, b) => a.far - b.far);
     for (const n of near) this.close.push(n.root);
     for (const level of ['near', 'far'] as const) for (const { mesh, kind } of this.layers[level]) {

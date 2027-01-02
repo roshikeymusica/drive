@@ -121,6 +121,12 @@ export class Race {
     return r;
   }
 
+  /** 나간 차를 뺀다 */
+  drop(r: Racer): void {
+    const i = this.racers.indexOf(r);
+    if (i > 0) this.racers.splice(i, 1);
+  }
+
   /** 다른 차와 가장 덜 겹치는 차로로 복귀한다. 비어 있으면 늘 같은 차로다 */
   respawn(who: Racer, others: readonly { x: number; z: number }[] = []): Pose | null {
     let lane: number | undefined;

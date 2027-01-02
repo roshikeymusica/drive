@@ -67,6 +67,8 @@ export interface Play {
   readonly ahead?: { x: number; z: number } | null;
   /** 출발선에서 결승선까지의 거리(m)로 정하고 싶은 값. 없거나 null 이면 기본 자리 */
   readonly distance?: number | null;
+  /** 방장이 정한 결승선의 z. null 이면 기본 자리이고, 없으면 distance 로 찾는다 */
+  readonly finishAt?: number | null | undefined;
   enter(): void;
   leave(): void;
   /** 새 맵이 깔렸을 때. 차를 놓을 자리를 돌려주면 거기서 시작한다 */

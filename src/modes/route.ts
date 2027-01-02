@@ -16,7 +16,7 @@ export function readRoute(search: string): Route {
   if (asked && !asked.ready) return { screen: 'title', soon: asked.id };
   const mode = asked?.id ?? 'free';
   const room = q.get('room')?.slice(0, MAX_SEED);
-  if (mode === 'duel' && room) return { screen: 'play', mode, seed, room };
+  if ((mode === 'duel' || mode === 'custom') && room) return { screen: 'play', mode, seed, room };
   // 시드만 있는 주소는 예전부터 공유된 링크라 바로 달린다
   return asked || seed ? { screen: 'play', mode, seed } : { screen: 'title', soon: null };
 }

@@ -1,9 +1,11 @@
 import { defaultTuning } from '../config/tuning';
 import { isRoomCode, joinRoom, openRoom, type Room, type Trouble } from '../net/peer';
-import { Session, type End, type Link } from '../net/session';
+import { Door, TRIES, Visitor, type End, type Link } from '../net/door';
+import { Session } from '../net/session';
 import { FriendField } from '../net/friendField';
-import { NAME_MAX, NOBODY, cleanName } from '../net/wire';
-import type { Choice } from '../ui/picker';
+import { NAME_MAX, PASS_MAX, cleanPass } from '../net/wire';
+import { browserId, loadName, saveName } from '../ui/me';
+import type { Choice, Option } from '../ui/picker';
 import { roomLink } from '../ui/seedBar';
 import type { CarInput, CarState, Ground } from '../vehicle/physics';
 import type { Course, Pose } from '../world/gen/course';
@@ -11,25 +13,31 @@ import { Match, type Handlers, type MatchUi } from './match';
 import type { Frame } from './modes';
 import { Race } from './race';
 
-declare const __BUILD__: string;
-/** 둘의 게임이 조금이라도 다르면 차가 다르게 움직인다. 배포할 때마다 바뀐다 */
-const VERSION = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
-const STORE = 'drive.name';
 const SEND_EVERY = 14; // 1초에 60번쯤 (ms)
 const TICK = 250;
 const SLOW_NOTE = 5000; // 충돌을 껐다는 안내가 떠 있는 시간 (ms)
 
-const TROUBLE: Record<Trouble | 'old' | 'full' | 'left' | 'lost', [string, string]> = {
+/** 방에 들어가지 못했거나 떨어진 까닭 */
+export const TROUBLE: Record<Trouble | End, [string, string]> = {
   missing: ['방을 찾지 못했어요', '링크가 맞는지, 친구가 방을 열어 두었는지 확인해 주세요'],
   blocked: ['연결하지 못했어요', '중계 서버에 문제가 있거나 네트워크가 막혀 있을 수 있어요'],
-  full: ['자리가 없어요', '이 방에는 이미 두 명이 들어와 있어요'],
+  full: ['자리가 없어요', '이미 다른 사람이 들어와 있어요'],
   old: ['서로 버전이 달라요', '둘 다 새로고침한 뒤 다시 해 주세요'],
+  locked: ['방이 잠겨 있어요', '방장에게 방을 열어 달라고 해 주세요'],
+  tries: ['비밀번호를 여러 번 틀렸어요', '1분쯤 지난 뒤에 다시 해 주세요'],
   left: ['친구가 나갔어요', '다시 하려면 친구에게 새 링크를 받아 주세요'],
   lost: ['상대와 연결이 끊겼어요', '친구에게 연결이 괜찮은지 물어봐 주세요'],
 };
 
+/** 비밀번호를 적는 줄 */
+export const passwordRow = (value: string, apply: (text: string) => void, enter?: () => void): Option => ({
+  name: '비밀번호', value, note: '다른 곳에서 쓰는 비밀번호는 쓰지 마세요',
+  edit: { max: PASS_MAX, hint: enter ? '' : '없음', apply: (text) => apply(cleanPass(text)), ...(enter && { enter }) },
+});
+export const askText = (left: number): string => (left === TRIES ? '이 방에는 비밀번호가 있어요' : `비밀번호가 달라요. ${left}번 더 적을 수 있어요`);
+
 /** 방에 들어가기까지의 화면. 레이스와 결과는 Match 가 맡는다 */
-type Where = 'name' | 'making' | 'room' | 'trouble';
+type Where = 'name' | 'making' | 'ask' | 'room' | 'trouble';
 
 /** 친구와 겨루는 레이스. 방장이 맵과 출발을 정하고, 차는 각자 자기 것만 계산한다 */
 export class FriendMatch extends Match {
@@ -43,7 +51,13 @@ export class FriendMatch extends Match {
   private invited: string | null = null;
   private code = '';
   private name = '';
+  /** 방장이 정했거나 손님이 적은 비밀번호. 저장하지 않는다 */
+  private password = '';
+  /** 비밀번호를 적을 남은 기회 */
+  private chances = TRIES;
   private room: Room | null = null;
+  private door: Door | null = null;
+  private visitor: Visitor | null = null;
   private session: Session | null = null;
   private friend: FriendField | null = null;
   private trouble: [string, string] = TROUBLE.blocked;
@@ -61,15 +75,11 @@ export class FriendMatch extends Match {
   private end: 'finish' | 'giveup' | 'lost' = 'finish';
   private readonly input = document.querySelector<HTMLInputElement>('#friend-name')!;
   private readonly form = document.querySelector<HTMLElement>('#friend-form')!;
-  private readonly people = document.querySelector<HTMLElement>('#friend-people')!;
   private readonly line = document.querySelector<HTMLElement>('#friend-note')!;
 
   constructor(ui: MatchUi, private readonly hands: Handlers) {
     super(ui, hands);
     this.input.maxLength = NAME_MAX;
-    try {
-      this.input.value = cleanName(localStorage.getItem(STORE) ?? '').replace(NOBODY, '');
-    } catch { /* 저장소를 못 쓰면 비워 둔다 */ }
     // 이름을 적는 동안에는 게임 키가 먹지 않는다. Enter 는 아래 버튼으로 내려가기만 한다
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -88,11 +98,13 @@ export class FriendMatch extends Match {
   invite(code: string | null): void {
     this.invited = code;
     this.where = 'name';
+    this.input.value = loadName();
   }
 
   leave(): void {
     super.leave();
     this.hangUp();
+    this.password = '';
     this.ui.friend(false);
   }
 
@@ -100,6 +112,9 @@ export class FriendMatch extends Match {
     clearInterval(this.timer);
     this.session?.leave();
     this.session = null;
+    this.visitor?.leave();
+    this.door?.close();
+    this.visitor = this.door = null;
     this.room?.close();
     this.room = null;
     this.friend = null;
@@ -107,27 +122,44 @@ export class FriendMatch extends Match {
 
   // ---- 방
   private connect(): void {
-    this.name = cleanName(this.input.value);
-    try {
-      localStorage.setItem(STORE, this.name === NOBODY ? '' : this.name);
-    } catch { /* 저장 못 해도 게임은 된다 */ }
+    this.name = saveName(this.input.value);
     this.hangUp();
     this.note = '';
     this.where = 'making';
-    const on = {
-      onLink: (link: Link) => this.talk(link),
-      onTrouble: (why: Trouble) => this.fail(why),
-    };
-    this.timer = window.setInterval(() => this.session?.tick(), TICK);
+    const onTrouble = (why: Trouble) => this.fail(why);
+    this.timer = window.setInterval(() => {
+      this.session?.tick();
+      this.door?.tick();
+      this.visitor?.tick();
+    }, TICK);
     if (this.invited !== null && !isRoomCode(this.invited)) return this.fail('missing');
-    this.room = this.invited !== null
-      ? joinRoom(this.invited, on)
-      : openRoom({ ...on, onCode: (code) => { this.code = code; this.where = 'room'; this.refresh(); } });
+    if (this.invited !== null) {
+      this.password = '';
+      this.room = joinRoom('duel', this.invited, { onTrouble, onLink: (link) => { this.visitor = new Visitor(link, { name: this.name, id: browserId() }, {
+        onAsk: (left) => {
+          this.chances = left;
+          this.password = '';
+          this.where = 'ask';
+          this.refresh();
+        },
+        onIn: (link) => { this.visitor = null; this.talk(link); },
+        onEnd: (why) => this.fail(why),
+      }); } });
+    } else {
+      // 비밀번호까지 맞힌 한 명만 들인다
+      const door = this.door = new Door({
+        full: () => !!this.session,
+        admit: (link, who) => this.talk(link).welcome(who.name),
+        onOld: () => { if (!this.session) { this.note = '친구와 버전이 달라요. 둘 다 새로고침한 뒤 다시 해 주세요'; this.refresh(); } },
+      });
+      door.password = this.password;
+      this.room = openRoom('duel', { onTrouble, onLink: (link) => door.knock(link), onCode: (code) => { this.code = code; this.where = 'room'; this.refresh(); } });
+    }
     this.refresh();
   }
 
-  private talk(link: Link): void {
-    const session: Session = this.session = new Session(link, this.invited === null, { name: this.name, seed: this.seed, version: VERSION }, {
+  private talk(link: Link): Session {
+    const session: Session = this.session = new Session(link, this.invited === null, { name: this.name, seed: this.seed }, {
       onOpen: (seed) => {
         this.note = '';
         this.told = false;
@@ -157,6 +189,7 @@ export class FriendMatch extends Match {
       },
       onEnd: (why) => this.ended(why),
     });
+    return session;
   }
 
   private fail(why: keyof typeof TROUBLE): void {
@@ -180,7 +213,7 @@ export class FriendMatch extends Match {
     }
     if (this.invited !== null) return this.fail(why);
     // 방은 그대로 열려 있어서 친구가 같은 링크로 다시 들어올 수 있다
-    this.note = why === 'old' ? '친구와 버전이 달라요. 둘 다 새로고침한 뒤 다시 해 주세요' : '친구가 나갔어요. 같은 링크로 다시 들어올 수 있어요';
+    this.note = '친구가 나갔어요. 같은 링크로 다시 들어올 수 있어요';
     if (race) this.lineUp(race.course);
     this.refresh();
   }
@@ -199,11 +232,21 @@ export class FriendMatch extends Match {
     let about = safety;
     let choices: Choice[];
     let people: string[] = [];
+    let options: Option[] = [];
+    let at = 0;
     if (this.where === 'name') {
+      if (!guest) options = [passwordRow(this.password, (text) => { this.password = text; this.refresh(); })];
       choices = [{ name: guest ? '참가하기' : '방 만들기', run: () => this.connect() }, guest ? main : { name: '뒤로', run: () => this.hands.onAi() }];
     } else if (this.where === 'making') {
       about = guest ? '방에 들어가는 중이에요' : '방을 만드는 중이에요';
       choices = [main];
+    } else if (this.where === 'ask') {
+      title = '비밀번호를 적어 주세요';
+      about = askText(this.chances);
+      const send = () => { if (this.password) this.visitor?.answer(this.password); };
+      options = [passwordRow(this.password, (text) => { this.password = text; }, send)];
+      at = -1; // 적는 줄부터 고른다
+      choices = [{ name: '참가하기', run: send }, main];
     } else if (this.where === 'trouble') {
       [title, about] = this.trouble;
       choices = [{ name: guest ? '다시 참가하기' : '다시 만들기', run: () => this.connect() }, ai, main];
@@ -219,32 +262,17 @@ export class FriendMatch extends Match {
       about = open ? status : `${status}. ${safety}`;
       choices = guest ? [main] : [
         ...(ready ? [{ name: '시작하기', run: () => this.session?.start() }] : []),
-        ...(open ? [{ name: '새 맵', run: () => this.newMap() }] : [{ name: '링크 복사', run: () => void this.copy() }]),
+        ...(open ? [{ name: '새 맵', run: () => this.newMap() }] : [{ name: '링크 복사', run: () => void this.ui.copy(roomLink('duel', this.code)) }]),
         main,
       ];
     }
-    this.ui.openReady(title, about, choices);
+    this.ui.openReady(title, about, choices, null, at, options);
     this.ui.friend(true);
     // 손님은 방장의 맵을 받기 전까지 어떤 맵인지 모른다
     this.ui.showMap(this.where === 'room' && (!guest || !!session?.open));
     this.form.hidden = this.where !== 'name';
-    this.people.hidden = people.length === 0;
-    this.people.replaceChildren(...people.map((p) => {
-      const li = document.createElement('li');
-      li.textContent = p;
-      return li;
-    }));
+    this.ui.people(people.map((name) => ({ name })));
     this.line.textContent = '';
-  }
-
-  private async copy(): Promise<void> {
-    const link = roomLink(this.code);
-    try {
-      await navigator.clipboard.writeText(link);
-      this.line.textContent = '링크를 복사했어요. 친구에게 보내 주세요';
-    } catch {
-      this.line.textContent = link; // 복사가 막힌 브라우저에서는 직접 긁어 갈 수 있게 보여 준다
-    }
   }
 
   private newMap(): void {

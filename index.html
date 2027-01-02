@@ -119,6 +119,7 @@
       <section id="friend" hidden>
         <label id="friend-form">내 이름 <input id="friend-name" type="text" placeholder="익명" autocomplete="off" spellcheck="false" /></label>
         <ul id="friend-people" aria-label="방에 있는 사람" hidden></ul>
+        <p id="friend-ip" hidden>방에 있는 사람은 서로의 IP 주소를 알 수 있어요. 아는 사람과만 하세요</p>
         <p id="friend-note" role="status"></p>
       </section>
       <section id="records" aria-label="내 최고 기록" hidden>
@@ -137,6 +138,7 @@
       <div class="picks"></div>
       <p class="keys"><kbd>↑</kbd><kbd>↓</kbd> 고르기 <kbd>Enter</kbd> 결정</p>
     </main>
+    <div id="notes" role="log" aria-live="polite" aria-label="게임 메시지"></div>
     <div id="focus" hidden>화면을 클릭하면 조작할 수 있어요</div>
     <div id="sound-hint" role="status" hidden>소리를 켜려면 키보드나 마우스, 화면을 한 번 눌러 주세요</div>
     <div id="error" hidden></div>

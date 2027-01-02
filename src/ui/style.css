@@ -88,6 +88,9 @@ thead th { opacity: 0.65; font-size: 13px; }
 #friend-name { flex: 1; min-width: 0; padding: 10px 14px; border: 0; border-radius: 10px; background: #1a102080; color: inherit; font: inherit; font-size: 18px; }
 #friend-name::placeholder { color: #fff4e690; }
 #friend-people { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 22px; overflow-wrap: anywhere; }
+#friend-people.wrap { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 18px; font-weight: 600; }
+#friend-people em { margin-left: 8px; padding: 2px 8px; border-radius: 6px; background: #ffffff26; font-size: 12px; font-style: normal; font-weight: 500; vertical-align: 2px; }
+#friend-ip { margin: 8px 0 0; font-size: 13px; }
 #friend-note { margin: 10px 0 0; overflow-wrap: anywhere; user-select: text; }
 #friend-note:empty { display: none; }
 .options { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; width: min(900px, 100%); margin-top: 14px; }
@@ -157,6 +160,14 @@ body:not([data-match]) :is(#menu-giveup, .match-only), [data-match] #menu-tuning
 #focus { left: 50%; top: 24%; transform: translateX(-50%); padding: 12px 20px; border-radius: 10px; background: #000a; pointer-events: none; white-space: nowrap; }
 #sound-hint { position: fixed; right: 24px; top: 20px; padding: 8px 14px; border-radius: 8px; background: #000a; pointer-events: none; }
 #error { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: #2b2233; text-align: center; }
+/* 게임 메시지. 메뉴 버튼 아래에 쌓인다 */
+#notes { position: fixed; left: 24px; top: 72px; z-index: 1; display: grid; justify-items: start; gap: 6px; max-width: min(340px, 34vw); pointer-events: none; user-select: none; }
+#notes p { margin: 0; padding: 6px 12px; border-radius: 8px; background: #1a1020c8; font-size: 14px; overflow-wrap: anywhere; word-break: keep-all; animation: note-in 0.2s ease-out; }
+/* 방 화면에서는 제목 자리에 잠깐 겹쳐 뜬다 */
+[data-screen] #notes { left: max(clamp(16px, 6vw, 100px), env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); gap: 4px; max-width: min(440px, 88vw); }
+[data-screen] #notes p { background: #2b1f33; box-shadow: 0 2px 12px #0006; }
+[data-screen] #notes p:nth-last-child(n + 3) { display: none; }
+@keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
 /* 터치 조작 (body 에 data-touch 가 있을 때) */
 #touch, body:not([data-touch]) .touch, [data-touch] .keys { display: none; }
 #view { touch-action: none; }
@@ -189,6 +200,9 @@ body:has(#boost.full) #touch [data-hold=boost] { opacity: 1; background: #3aa0ff
 [data-touch] #rank { left: max(20px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 46px); bottom: auto; }
 [data-touch] #rank b { font-size: 48px; }
 [data-touch] #rank span { font-size: 18px; }
+[data-touch]:not([data-screen]) #notes { left: max(20px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 100px); max-width: 40vw; }
+[data-touch]:not([data-screen]) #notes p { font-size: 13px; padding: 4px 10px; }
+[data-touch]:not([data-screen]) #notes p:nth-last-child(n + 3) { display: none; }
 [data-touch] #count:not(.long) { font-size: 84px; }
 [data-touch] #help { left: 0; right: 0; top: 46%; bottom: auto; text-align: center; }
 [data-touch] #sound-hint { top: auto; bottom: 120px; right: 50%; transform: translateX(50%); width: max-content; max-width: 90vw; }
@@ -205,6 +219,13 @@ body:has(#boost.full) #touch [data-hold=boost] { opacity: 1; background: #3aa0ff
   #ready .options:not([hidden]) + .picks button { background: #40304a; }
   #ready .options:not([hidden]) + .picks button:focus { background: #ff9a5c; }
 }
+@media (max-width: 680px) {
+  #ready .options:not([hidden]) + .picks button { padding-inline: 10px; text-align: center; }
+  #ready .options:not([hidden]) + .picks b { font-size: 16px; word-break: keep-all; }
+}
+@media (max-width: 680px) and (min-height: 761px) {
+  #ready .options:not([hidden]) + .picks { bottom: -32px; padding-bottom: 32px; }
+}
 @media (orientation: landscape) { .portrait { display: none; } }
 @media (orientation: landscape) and (max-height: 480px) {
   [data-touch] .screen h1 { margin-bottom: 8px; font-size: 36px; }
@@ -214,6 +235,7 @@ body:has(#boost.full) #touch [data-hold=boost] { opacity: 1; background: #3aa0ff
 @media (orientation: portrait) {
   [data-touch] #race-top { top: calc(max(12px, env(safe-area-inset-top)) + 50px); }
   [data-touch] #rank { top: calc(max(12px, env(safe-area-inset-top)) + 46px); }
+  [data-touch]:not([data-screen]) #notes { top: calc(max(12px, env(safe-area-inset-top)) + 136px); max-width: 70vw; }
   #touch [data-hold=brake] { right: calc(var(--r) + 12px); bottom: calc(var(--b) + 110px); }
   #touch [data-hold=boost] { bottom: calc(var(--b) + 196px); right: calc(var(--r) + 14px); }
 }

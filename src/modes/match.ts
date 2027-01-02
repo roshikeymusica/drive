@@ -4,6 +4,7 @@ import { approach } from '../core/math';
 import { seedFromText } from '../core/random';
 import { Picker, type Choice, type Option, type PickStep } from '../ui/picker';
 import type { CarInput, CarState, Ground } from '../vehicle/physics';
+import { Notes } from '../ui/notes';
 import type { Course, Pose } from '../world/gen/course';
 import type { Road } from '../world/gen/road';
 import { SKIES, TIMES } from '../world/gen/weather';
@@ -34,6 +35,8 @@ export interface Handlers {
   onAi: () => void;
   /** 지금 맵에서 결승선만 옮긴다. goal 은 정하고 싶은 거리(m)이고, null 이면 기본 자리 */
   onGoal: (goal: number | null) => { course: Course; ground: Ground };
+  /** 결승선을 그 z 로 옮긴다 */
+  onFinish: (z: number | null) => { course: Course; ground: Ground };
   /** 출발 자리가 바뀌어 내 차를 옮긴다 */
   onPlace: (pose: Pose) => void;
   onSound: (shot: Shot) => void;
@@ -45,6 +48,7 @@ export interface Handlers {
 export class MatchUi {
   readonly ready = new Picker($('#ready'));
   readonly result = new Picker($('#result'));
+  readonly notes = new Notes();
 
   openReady(title: string, about: string, choices: readonly Choice[], best: readonly BestTime[] | null = null, at: number | null = 0, options: readonly Option[] = []): void {
     $('#ready h1').textContent = title;
@@ -86,10 +90,42 @@ export class MatchUi {
   /** 친구와 할 때만 쓰는 이름과 방 */
   friend(shown: boolean): void {
     $('#friend').hidden = !shown;
+    this.ip(false);
+  }
+  /** 서로의 IP 주소가 보인다는 안내 */
+  ip(shown: boolean): void {
+    $('#friend-ip').hidden = !shown;
+  }
+  /** 방에 있는 사람들. tags 는 이름 옆의 작은 표시. wrap 이면 여러 명이 한 줄에 이어서 나온다 */
+  people(rows: readonly { name: string; tags?: readonly string[] }[], wrap = false): void {
+    const box = $('#friend-people');
+    box.hidden = rows.length === 0;
+    box.classList.toggle('wrap', wrap);
+    box.replaceChildren(...rows.map(({ name, tags = [] }) => {
+      const li = document.createElement('li');
+      li.textContent = name;
+      for (const t of tags) li.append(Object.assign(document.createElement('em'), { textContent: t }));
+      return li;
+    }));
+  }
+  /** 링크를 복사하고 어떻게 됐는지 알려 준다 */
+  async copy(link: string): Promise<void> {
+    const line = $('#friend-note');
+    try {
+      await navigator.clipboard.writeText(link);
+      line.textContent = '링크를 복사했어요. 친구에게 보내 주세요';
+    } catch {
+      line.textContent = link; // 복사가 막힌 브라우저에서는 직접 긁어 갈 수 있게 보여 준다
+    }
   }
 
   /** rows 는 순위표. 혼자 달리는 모드는 비어 있다 */
   openResult(title: string, note: string, rows: readonly Standing[], choices: readonly Choice[]): void {
+    this.fillResult(title, note, rows);
+    this.result.show(choices);
+  }
+  /** 고르던 버튼은 그대로 두고 글자만 바꾼다 */
+  fillResult(title: string, note: string, rows: readonly Standing[]): void {
     $('#result h1').textContent = title;
     $('#result-note').textContent = note;
     const table = $('#standings');
@@ -104,7 +140,6 @@ export class MatchUi {
       }));
       return row;
     }));
-    this.result.show(choices);
   }
 
   hide(): void {
@@ -314,7 +349,8 @@ export abstract class Match implements Play {
     return true;
   }
 
-  private standing(): Standing[] {
+  /** 지금의 순위표 */
+  protected standing(): Standing[] {
     const race = this.race!;
     if (!this.listed) return [];
     return standings([

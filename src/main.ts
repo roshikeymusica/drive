@@ -18,6 +18,7 @@ import { FriendMatch } from './modes/friendMatch';
 import { Match, MatchUi, type Handlers } from './modes/match';
 import { Records } from './modes/records';
 import { TimeMatch } from './modes/timeMatch';
+import type { Rival } from './modes/field';
 import { Free } from './modes/free';
 import { IDLE, type Frame, type ModeId, type Play } from './modes/modes';
 import { readRoute } from './modes/route';
@@ -226,7 +227,7 @@ function start(): void {
   let waiting = true;
   const seedBar = new SeedBar((text) => {
     const seed = seedFromText(text);
-    const finish = play.distance ? goalZ(new Road(seed, true), play.distance) : null;
+    const finish = play.finishAt !== undefined ? play.finishAt : play.distance ? goalZ(new Road(seed, true), play.distance) : null;
     world.setSeed(seed, play.match, finish);
     ground = new WorldGround(seed, play.match, finish);
     obstacles = new Obstacles(ground.terrain, world.broken);
@@ -255,9 +256,9 @@ function start(): void {
       startMode('duel');
       seedBar.showAddress('duel', null);
     },
-    onGoal: (goal) => {
-      const { road } = ground.terrain;
-      ground = new WorldGround(road.seed, true, goal === null ? null : goalZ(road, goal));
+    onGoal: (goal) => forMatch.onFinish(goal === null ? null : goalZ(ground.terrain.road, goal)),
+    onFinish: (z) => {
+      ground = new WorldGround(ground.terrain.road.seed, true, z);
       obstacles = new Obstacles(ground.terrain, world.broken);
       world.setFinish(ground.terrain);
       return { course: new Course(ground.terrain.road), ground };
@@ -274,12 +275,13 @@ function start(): void {
       burst.emit('spark', 6 + k * 22, [car.x - origin.x, car.y + 0.6, car.z - origin.z], [1, 0.25], [car.vx * 0.6, 1.5, car.vz * 0.6], 4);
     },
   };
+  const custom = new CustomMatch(matchUi, forMatch);
   const modes: Partial<Record<ModeId, Play>> = {
     free: new Free(),
     time: new TimeMatch(matchUi, forMatch, new Records()),
     ai: new AiMatch(matchUi, forMatch),
     duel: new DuelMatch(matchUi, forMatch),
-    custom: new CustomMatch(matchUi, forMatch),
+    custom,
   };
   const friend = new FriendMatch(matchUi, forMatch);
   let play: Play = title;
@@ -302,13 +304,19 @@ function start(): void {
     enter(friend, map);
     seedBar.showAddress('duel', room);
   };
+  /** 링크로 Custom Match 의 방에 들어간다 */
+  const joinCustom = (room: string, map: () => void) => {
+    custom.invite(room);
+    enter(custom, map);
+    seedBar.showAddress('custom', room);
+  };
   /** 메인으로 돌아갈 때마다 새 맵을 깔아 둔다. Free 를 누르면 그 맵에서 바로 달린다 */
   const goTitle = () => {
     panel.hide();
     seedBar.showAddress(null);
     enter(title, () => seedBar.set(randomSeed()));
   };
-  if (route.screen === 'play' && route.room) playFriend(route.room, () => seedBar.set(firstSeed));
+  if (route.screen === 'play' && route.room) (route.mode === 'custom' ? joinCustom : playFriend)(route.room, () => seedBar.set(firstSeed));
   else if (route.screen === 'play') {
     enter(modes[route.mode]!, () => seedBar.set(firstSeed));
     seedBar.showAddress(route.mode);
@@ -376,6 +384,7 @@ function start(): void {
   let sparkTimer = 0;
   let crashTimer = 0;
   let staged = 0;
+  let followed: Rival | null = null;
   let last = performance.now();
 
   const frame = (now: number) => {
@@ -436,13 +445,14 @@ function start(): void {
     const view: Frame = { x: center.x, z: center.z, px: cx, y: center.y, pz: cz, speed, dt, real: paused ? 0 : real, now, behind: alpha * clock.dt };
     play.update(view);
     const shot = play.shoot?.(chase.camera, view) ?? 0;
-    if (shot !== staged) {
+    if (shot !== staged || focus !== followed) {
       // 카메라가 바뀌는 순간이라 이전 장면과 섞이지 않게 한다
       staged = shot;
-      chase.snap(car);
+      followed = focus;
+      chase.snap(center);
       pipeline.cut();
     }
-    if (!shot) chase.update(shown, px, pz, tune, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
+    if (!shot) chase.update(center, cx, cz, tune, dt, (x, z) => Math.max(floor(x, z), 0), settings.shake, confine);
     visual.body.updateWorldMatrix(true, false);
     boostFx.update(shown.boost > 0, visual.body.matrixWorld, chase.camera, dt);
     fleet.update(play.rivals ?? [], alpha, origin, chase.camera, tune, dt);

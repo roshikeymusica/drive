@@ -11,10 +11,11 @@ export function standings(entries: readonly Entry[], length: number, gaveUp: boo
       place: i + 1, name, mine,
       note: mine && gaveUp ? '포기'
         : racer.finish !== null ? formatTime(racer.finish)
-          : `${distance(length - racer.dist)} 남음`,
+          : `${gapText(length - racer.dist)}`,
     }));
 }
 
-function distance(m: number): string {
-  return m < 1000 ? `${Math.max(1, Math.ceil(m))} m` : `${(m / 1000).toFixed(1)} km`;
+/** 결승선까지 남은 거리 */
+export function gapText(m: number): string {
+  return `${m < 1000 ? `${Math.max(1, Math.ceil(m))} m` : `${(m / 1000).toFixed(1)} km`} 남음`;
 }

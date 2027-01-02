@@ -35,8 +35,14 @@ export interface FieldOptions {
   slots?: readonly number[];
   /** 차끼리 부딪히는지 */
   crash?: boolean;
+  /** 출발하고 이만큼은 부딪히지 않는다 (초) */
+  grace?: number;
+  /** 다른 컴퓨터가 계산하는 차들. AI 가 보고 피한다. 충돌은 부르는 쪽에서 따로 계산한다 */
+  others?: () => readonly Rival[];
 }
 
+/** 꺼졌던 충돌은 이만큼 떨어진 뒤에 켠다 (m) */
+const APART = 5.2;
 const HANDBRAKE: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 
 /** AI 차들. 화면과 무관해서 그대로 테스트한다. 아무리 멀리 있어도 똑같은 물리로 달린다 */
@@ -48,6 +54,10 @@ export class Field implements Rivals {
   /** 0번은 플레이어 */
   private readonly seen: Seen[];
   private tick = 0;
+  /** AI 마다 복귀한 횟수 */
+  readonly jumps: number[];
+  /** 충돌을 꺼 둔 사이에 겹친 쌍 */
+  private readonly mixed = new Set<string>();
 
   constructor(
     private readonly race: Race, private readonly ground: Ground,
@@ -68,6 +78,7 @@ export class Field implements Rivals {
     });
     this.keys = this.rivals.map(() => HANDBRAKE);
     this.slow = this.rivals.map(() => 0);
+    this.jumps = this.rivals.map(() => 0);
     this.seen = Array.from({ length: count + 1 }, () => ({ s: 0, d: 0, v: 0 }));
   }
 
@@ -80,6 +91,9 @@ export class Field implements Rivals {
     const go = race.phase === 'racing' || race.phase === 'done';
     this.track.see(race.me.dist, me, seen[0]);
     rivals.forEach((r, i) => this.track.see(r.racer.dist, r.car, seen[i + 1]));
+    const others = this.options.others?.() ?? [];
+    seen.length = rivals.length + 1 + others.length;
+    others.forEach((r, i) => { seen[rivals.length + 1 + i] = this.track.see(r.racer.dist, r.car); });
 
     rivals.forEach((r, i) => {
       Object.assign(r.before, r.car);
@@ -87,7 +101,7 @@ export class Field implements Rivals {
       else if ((this.tick + i) % AI.think === 0) {
         this.keys[i] = r.driver.think(dt * AI.think, r.car, seen[i + 1]!, seen.filter((_, k) => k !== i + 1 && Math.abs(seen[k]!.s - seen[i + 1]!.s) < 160), r.racer);
       }
-      const keys = r.racer.stall > 0 ? HANDBRAKE : this.keys[i]!;
+      const keys = this.keysOf(i);
       r.braking = keys.brake > 0 || keys.handbrake;
       stepCar(r.car, keys, t, dt, ground);
       if (go) {
@@ -97,6 +111,11 @@ export class Field implements Rivals {
     });
     this.tick++;
     return this.collide(me);
+  }
+
+  /** AI 가 지금 누르고 있는 것 */
+  keysOf(i: number): CarInput {
+    return this.rivals[i]!.racer.stall > 0 ? HANDBRAKE : this.keys[i]!;
   }
 
   near(s: number): Seen[] {
@@ -113,6 +132,7 @@ export class Field implements Rivals {
     if (!pose) return;
     r.car = { ...this.put(pose), boost: r.car.boost };
     r.before = { ...r.car };
+    this.jumps[i]!++;
     r.driver.reset(this.track.aside(r.racer.dist, pose.x, pose.z));
   }
 
@@ -124,9 +144,18 @@ export class Field implements Rivals {
   private collide(me: CarState): number {
     if (this.options.crash === false) return 0;
     const all = [me, ...this.rivals.map((r) => r.car)];
+    const { race, mixed } = this;
+    const closed = race.phase === 'racing' && race.time < (this.options.grace ?? 0);
     const touched = new Set<CarState>();
     let mine = 0;
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      if (closed || mixed.size) {
+        const key = `${i},${j}`;
+        const close = Math.hypot(all[i]!.x - all[j]!.x, all[i]!.z - all[j]!.z) < APART;
+        if (!close) mixed.delete(key);
+        else if (closed) mixed.add(key);
+        if (closed || mixed.has(key)) continue;
+      }
       const hit = crash(all[i]!, all[j]!);
       if (hit === null) continue;
       touched.add(all[i]!).add(all[j]!);

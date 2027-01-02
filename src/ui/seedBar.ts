@@ -8,7 +8,7 @@ export function randomSeed(): string {
 }
 
 /** 친구에게 보내는 방 링크 */
-export const roomLink = (code: string): string => shareLink('duel', '', code);
+export const roomLink = (mode: 'duel' | 'custom', code: string): string => shareLink(mode, '', code);
 
 function shareLink(mode: ModeId, seed: string, room: string | null = null): string {
   // 확인용 한 파일짜리로 볼 때는 정식 주소로 링크를 만든다

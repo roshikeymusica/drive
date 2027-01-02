@@ -1,8 +1,10 @@
 import type { DataConnection, PeerOptions } from 'peerjs';
-import type { Link } from './session';
+import type { Link } from './door';
 
 /** 방을 찾고 두 브라우저를 잇는 일은 PeerJS 와 그 무료 중계 서버에 맡긴다 */
-const PREFIX = 'roshikey-drive-';
+/** Duel 과 Custom Match 의 방은 서로 찾지 못하게 이름을 다르게 짓는다 */
+const PREFIX = { duel: 'roshikey-drive-', custom: 'roshikey-drive-custom-' } as const;
+export type RoomKind = keyof typeof PREFIX;
 const WAIT = 20000; // 이만큼 기다려도 이어지지 않으면 막힌 것으로 본다 (ms)
 const RETRY = 3000;
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -48,46 +50,68 @@ function wire(conn: DataConnection): Link {
   return link;
 }
 
-/** 방을 만든다. 한 명이 들어와 있는 동안 온 사람은 돌려보낸다 */
-export function openRoom(on: RoomEvents & { onCode(code: string): void }): Room {
-  let closed = false;
-  let stop = () => {};
-  void import('peerjs').then(({ Peer }) => {
-    if (closed) return;
-    const code = newCode();
-    const peer = new Peer(PREFIX + code, options());
-    stop = () => peer.destroy();
-    let ready = false;
-    let guest: DataConnection | null = null;
-    const giveUp = setTimeout(() => fail(), WAIT);
-    const fail = () => {
-      if (closed || ready) return;
-      closed = true;
-      peer.destroy();
-      on.onTrouble('blocked');
-    };
-    peer.on('open', () => {
-      clearTimeout(giveUp);
-      if (!ready) on.onCode(code);
-      ready = true;
-    });
-    peer.on('error', fail);
-    // 중계 서버와 잠깐 끊겨도 방은 그대로 둔다. 이미 이어진 친구와는 상관없다
-    peer.on('disconnected', () => { if (ready) setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, RETRY); });
-    peer.on('connection', (conn) => conn.on('open', () => {
-      if (guest?.open) {
-        void conn.send(JSON.stringify({ t: 'full' }));
-        setTimeout(() => conn.close(), 1000);
-        return;
-      }
-      guest = conn;
-      on.onLink(wire(conn));
-    }));
-  }, () => { if (!closed) on.onTrouble('blocked'); });
-  return { close: () => { closed = true; stop(); } };
+export interface OpenRoom extends Room {
+  /** 링크를 바꾼다. 새 코드가 생기면 onCode 를 부르고, 전 코드로는 더 들어올 수 없다. 이미 이어진 사람은 그대로다 */
+  renew(): void;
 }
 
-export function joinRoom(code: string, on: RoomEvents): Room {
+/** 방을 만든다. 온 사람을 들여보낼지는 부르는 쪽(door.ts)이 정한다 */
+export function openRoom(kind: RoomKind, on: RoomEvents & { onCode(code: string): void }): OpenRoom {
+  let closed = false;
+  /** 지금의 코드를 맡은 것. 바꾼 뒤에도 그 코드로 들어온 사람이 쓰고 있어서 끝까지 둔다 */
+  let current: import('peerjs').Peer | null = null;
+  const all: import('peerjs').Peer[] = [];
+  let busy = false;
+  const open = () => {
+    if (closed || busy) return;
+    busy = true;
+    void import('peerjs').then(({ Peer }) => {
+      if (closed) return;
+      const code = newCode();
+      const peer = new Peer(PREFIX[kind] + code, options());
+      all.push(peer);
+      let ready = false;
+      const fail = () => {
+        if (closed || ready) return;
+        ready = true;
+        busy = false;
+        clearTimeout(giveUp);
+        peer.destroy();
+        on.onTrouble('blocked');
+      };
+      const giveUp = setTimeout(fail, WAIT);
+      peer.on('open', () => {
+        clearTimeout(giveUp);
+        if (ready || closed) return;
+        ready = true;
+        busy = false;
+        const old = current;
+        current = peer;
+        old?.disconnect();
+        on.onCode(code);
+      });
+      peer.on('error', fail);
+      // 중계 서버와 잠깐 끊겨도 방은 그대로 둔다. 이미 이어진 친구와는 상관없다
+      peer.on('disconnected', () => { if (peer === current) setTimeout(() => { if (!closed && peer === current && !peer.destroyed && peer.disconnected) peer.reconnect(); }, RETRY); });
+      peer.on('connection', (conn) => {
+        if (peer !== current) return conn.close();
+        conn.on('open', () => on.onLink(wire(conn)));
+      });
+    }, () => { busy = false; if (!closed) on.onTrouble('blocked'); });
+  };
+  open();
+  return {
+    renew: open,
+    close: () => {
+      closed = true;
+      // 나간다는 말이 도착할 시간을 준다
+      for (const p of all) p.disconnect();
+      setTimeout(() => all.forEach((p) => p.destroy()), 500);
+    },
+  };
+}
+
+export function joinRoom(kind: RoomKind, code: string, on: RoomEvents): Room {
   let closed = false;
   let stop = () => {};
   void import('peerjs').then(({ Peer }) => {
@@ -105,7 +129,7 @@ export function joinRoom(code: string, on: RoomEvents): Room {
     const giveUp = setTimeout(() => fail('blocked'), WAIT);
     peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? 'missing' : 'blocked'));
     peer.on('open', () => {
-      const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw' });
+      const conn = peer.connect(PREFIX[kind] + code, { reliable: true, serialization: 'raw' });
       conn.on('error', () => fail('blocked'));
       conn.on('open', () => {
         if (closed) return;
