@@ -1,3 +1,4 @@
+import { isTyping } from '../core/input';
 import { clamp } from '../core/math';
 import type { CarInput } from '../vehicle/physics';
 
@@ -29,7 +30,16 @@ export class TouchControls {
 
   constructor() {
     this.active = matchMedia('(hover: none) and (pointer: coarse)').matches;
-    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.active = true; }, { capture: true });
+    // 마지막으로 쓴 것에 맞춘다. 게임패드는 Input 이 알려 준다
+    addEventListener('pointerdown', (e) => { this.active = e.pointerType !== 'mouse'; }, { capture: true });
+    addEventListener('pointermove', (e) => {
+      // 화면이 바뀌기만 해도 오는, 실제로 움직이지 않은 신호는 거른다
+      if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) this.active = false;
+    }, { capture: true });
+    addEventListener('keydown', (e) => {
+      // 글자를 적을 때 뜨는 화면 키보드와 휴대폰의 음량 버튼은 키보드로 치지 않는다
+      if (e.code && !/Volume/.test(e.code) && !isTyping(e.target)) this.active = false;
+    }, { capture: true });
     addEventListener('blur', () => this.release());
     $('#touch').addEventListener('contextmenu', (e) => e.preventDefault());
     $('#touch-reset').addEventListener('click', () => this.onReset());
@@ -70,7 +80,7 @@ export class TouchControls {
     }
   }
 
-  /** 터치로 조작하는 중인지. 키보드나 게임패드를 쓰면 꺼지고, 화면을 만지면 다시 켜진다 */
+  /** 터치로 조작하는 중인지. 키보드, 마우스, 게임패드를 쓰면 꺼지고, 화면을 만지면 다시 켜진다 */
   get active(): boolean {
     return document.body.dataset.touch !== undefined;
   }

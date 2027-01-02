@@ -6,7 +6,7 @@ const DRIVE_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyR', 'ShiftLeft', 'ShiftRight',
 ]);
 
-const isTyping = (t: EventTarget | null) =>
+export const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.matches('input[type=text], input[type=number], textarea') || t.isContentEditable);
 
 /** 게임패드로 고르기: 위(-1), 아래(1), 왼쪽, 오른쪽, 결정(A), 뒤로(B) */
@@ -46,7 +46,6 @@ export class Input {
       if (DRIVE_KEYS.has(e.code)) {
         e.preventDefault();
         this.keys.add(e.code);
-        touch.active = false;
       }
       if (e.repeat) return;
       if (e.code.startsWith('Shift')) this.boostTap = true;
@@ -92,6 +91,7 @@ export class Input {
         this.onPadPress();
       }
       this.padDown = count;
+      if (pad.axes.some((a) => Math.abs(a) > 0.5)) this.touch.active = false;
       const menu = !!pad.buttons[9]?.pressed; // Start
       // 메뉴가 없는 화면에서는 Start 도 결정 버튼이다
       if (menu && !this.padMenu && !this.onMenu(true)) this.onPick('ok');
