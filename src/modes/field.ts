@@ -113,6 +113,11 @@ export class Field implements Rivals {
     return this.collide(me);
   }
 
+  /** 플레이어의 차와 지금 겹쳐 있는 AI 는 한 번 떨어질 때까지 부딪히지 않는다 */
+  part(): void {
+    this.rivals.forEach((_, i) => this.mixed.add(`0,${i + 1}`));
+  }
+
   /** AI 가 지금 누르고 있는 것 */
   keysOf(i: number): CarInput {
     return this.rivals[i]!.racer.stall > 0 ? HANDBRAKE : this.keys[i]!;
@@ -128,7 +133,7 @@ export class Field implements Rivals {
     this.slow[i] = lost ? this.slow[i]! + dt : 0;
     if (this.slow[i]! < AI.stuck) return;
     this.slow[i] = 0;
-    const pose = this.race.respawn(r.racer, [me, ...this.cars(r.car)]);
+    const pose = this.race.respawn(r.racer, [me, ...this.cars(r.car), ...(this.options.others?.() ?? []).map((o) => o.car)]);
     if (!pose) return;
     r.car = { ...this.put(pose), boost: r.car.boost };
     r.before = { ...r.car };

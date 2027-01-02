@@ -1,6 +1,7 @@
 import { DRIVERS, LEVELS, type Level } from '../config/ai';
 import { defaultTuning } from '../config/tuning';
 import { seedFromText } from '../core/random';
+import { keepAwake } from '../core/awake';
 import { Blacklist, MEMO_MAX, type Ban } from '../net/bans';
 import { Door, TRIES, Visitor, type End, type Link } from '../net/door';
 import { MAX_PEOPLE, Party } from '../net/party';
@@ -28,6 +29,9 @@ const SETTLE = 250; // 거리를 이만큼 더 바꾸지 않으면 결승선 자
 const TICK = 250;
 const SEND_EVERY = 14; // 내 차의 상태는 1초에 60번쯤 (ms)
 const AI_EVERY = 50; // AI 의 상태는 1초에 20번쯤 (ms)
+const HITCH = 0.15; // 화면이 이보다 오래 멈췄으면 AI 를 이어서 계산한다 (초)
+const FROZEN = 3500; // tick 이 이만큼 늦으면 브라우저가 게임을 멈췄던 것이다 (ms)
+const JUST = 5000;
 const LOOK = 2500; // 다른 차를 보기 전에 그 주변을 만들어 두는 시간 (ms)
 const RETABLE = 500; // 기다리는 동안 순위표를 새로 적는 간격 (ms)
 const HURRY = 10; // 끝나기 이만큼 전부터 남은 시간을 크게 보여 준다 (초)
@@ -77,6 +81,11 @@ export class CustomMatch extends Match {
   private panel: 'bans' | number | null = null;
   private panelNote = '';
   private timer = 0;
+  /** 화면이 가려진 동안 도는 시계를 멈춘다 */
+  private rouse: (() => void) | null = null;
+  /** 마지막으로 tick 이 불린 때와, 브라우저가 게임을 멈췄다가 깨운 때 (ms) */
+  private tickedAt = 0;
+  private frozeAt = 0;
   private loaded = false;
   /** 결승선 자리를 찾기를 기다리는 중 */
   private waiting = 0;
@@ -114,7 +123,13 @@ export class CustomMatch extends Match {
 
   constructor(ui: MatchUi, private readonly hands: Handlers) {
     super(ui, hands);
-    document.addEventListener('visibilitychange', () => { if (this.where === 'room') this.party?.setAway(document.hidden); });
+    document.addEventListener('visibilitychange', () => {
+      this.rouse?.();
+      this.rouse = document.hidden ? keepAwake(AI_EVERY, () => this.unseen()) : null;
+      if (this.where !== 'room') return;
+      this.party?.setAway(document.hidden);
+      if (!document.hidden) this.cars?.jumped(); // 돌아오자마자 뒤차에 받히지 않게 잠깐 충돌을 끈다
+    });
     addEventListener('pagehide', () => this.hangUp());
   }
 
@@ -226,6 +241,7 @@ export class CustomMatch extends Match {
     this.hangUp();
     this.where = 'making';
     const onTrouble = (why: Trouble) => this.fail(why);
+    this.tickedAt = Date.now();
     this.timer = window.setInterval(() => this.tick(), TICK);
     if (this.invited !== null) {
       if (!isRoomCode(this.invited)) return this.fail('missing');
@@ -282,12 +298,21 @@ export class CustomMatch extends Match {
   }
 
   private tick(): void {
+    this.thaw();
     this.party?.tick();
     this.door?.tick();
     this.visitor?.tick();
     if (this.stale && !typing()) this.refresh();
     // 다른 탭에 가 있으면 화면은 멈춰도 여기는 돌아간다. 기다리는 사람이 끝을 볼 수 있게 답한다
     if (document.hidden && this.together && this.entry && !this.rows) this.progress((this.party!.shared() - this.entry.at) / 1000);
+  }
+
+  /** 브라우저가 게임을 멈췄다가 방금 깨웠는지 */
+  private thaw(): boolean {
+    const now = Date.now();
+    if (now - this.tickedAt > FROZEN) this.frozeAt = now;
+    this.tickedAt = now;
+    return now - this.frozeAt < JUST;
   }
 
   private fail(why: keyof typeof TROUBLE): void {
@@ -299,7 +324,9 @@ export class CustomMatch extends Match {
 
   /** 손님이 방에서 떨어졌다. 방장이 나가거나 끊기면 메뉴든 레이스든 거기서 끝난다 */
   private fell(why: End | 'kicked'): void {
-    this.trouble = why === 'kicked' ? ['방에서 추방됐어요', '방장이 내보냈어요'] : ['호스트의 연결이 끊어졌어요', '이 방은 끝났어요'];
+    this.trouble = why === 'kicked' ? ['방에서 추방됐어요', '방장이 내보냈어요']
+      : why === 'lost' && this.thaw() ? ['자리를 비운 사이에 연결이 끊어졌어요', '다시 참가하기를 누르면 방에 들어갈 수 있어요']
+      : ['호스트의 연결이 끊어졌어요', '이 방은 끝났어요'];
     this.panel = null;
     if (!this.entry) {
       this.hangUp();
@@ -371,6 +398,7 @@ export class CustomMatch extends Match {
       const old = was.members.find((x) => x.id === m.id);
       if (!old) this.say(`${m.name} 님이 들어왔어요`);
       else if (m.away && !old.away && m.id !== this.me) this.say(`${m.name} 님이 자리를 비웠어요`, `away${m.id}`);
+      else if (!m.away && old.away && m.id !== this.me) this.say(`${m.name} 님이 돌아왔어요`, `away${m.id}`);
     }
     if (this.host) return; // 내가 바꾼 것은 안다
     const names: string[] = [];
@@ -507,24 +535,54 @@ export class CustomMatch extends Match {
   /** 물리 상태를 같이 쓰는 시계에 맞추고, 내가 계산하는 차들의 상태를 보낸다 */
   private sync(f: Frame): void {
     const { race, party, cars, car, entry } = this;
-    if (!race || !party || !cars || !entry || race.phase === 'ready') return;
+    if (!race || !party || !cars || !entry || race.phase === 'ready' || document.hidden) return;
     const time = party.shared(f.now) - f.behind * 1000;
     const since = (time - entry.at) / 1000;
     if (race.phase === 'countdown') race.left = Math.max(1e-6, -since);
     else {
       // 화면이 밀려서 늦게 계산했더라도 실제로 통과한 시각으로 겨룬다
       this.report(since - race.time);
+      // 잠깐 멈췄던 화면이면 그동안 못 움직인 AI 를 이어서 계산한다
+      if (this.host && car && since - race.time > HITCH) {
+        cars.catchUp(since, car);
+        this.report(since - race.time);
+      }
       race.time = Math.max(0, since);
       this.progress(race.time);
     }
     if (this.rows) return;
+    cars.away = false;
     for (const id of party.others) if (party.slow(id)) cars.setSlow(id);
     cars.sync(time);
     if (!car || f.now - this.sentAt < SEND_EVERY) return;
     this.sentAt = f.now;
     const withAi = this.host && f.now - this.aiAt >= AI_EVERY;
     if (withAi) this.aiAt = f.now;
-    for (const id of party.others) if (entry.grid.includes(id)) party.cast(id, cars.packet(id, time, car, this.keys, withAi));
+    this.cast(time, car, withAi);
+  }
+  private cast(time: number, car: CarState, withAi: boolean): void {
+    const { party, cars, entry } = this;
+    for (const id of party!.others) if (entry!.grid.includes(id)) party!.cast(id, cars!.packet(id, time, car, this.keys, withAi));
+  }
+
+  /** 방장의 화면이 가려져 있는 동안에도 AI 는 계속 달린다. 내 차는 그 자리에 서 있는다 */
+  private unseen(): void {
+    const { race, party, cars, car, entry } = this;
+    if (!document.hidden || !this.host || !this.together || this.rows || this.broken || !race || !party || !cars || !car || !entry) return;
+    const time = party.shared();
+    const since = (time - entry.at) / 1000;
+    cars.away = true;
+    if (race.phase === 'countdown') {
+      race.left = Math.max(1e-6, -since);
+      if (since > 0) race.phase = 'racing';
+    } else {
+      cars.catchUp(since, car);
+      this.report(0);
+      this.progress(race.time);
+      if (this.rows) return;
+    }
+    cars.sync(time);
+    this.cast(time, car, true);
   }
 
   /** 모든 차를 한 번씩 계산한 뒤마다 부른다. 여럿이면 시계를 맞출 때 한다 */
@@ -902,6 +960,7 @@ export class CustomMatch extends Match {
     const quiet = this.together ? this.party!.others.find((id) => this.party!.silence(id) > 1500) : undefined;
     const closing = this.closing(race);
     if (closing !== null && closing <= HURRY) return `${Math.ceil(closing)}초 뒤에 끝나요`;
+    if (quiet !== undefined && this.state.members.find((m) => m.id === quiet)?.away) return `${this.nameOf(quiet)} 님이 자리를 비웠어요`;
     return quiet === undefined ? '' : `${this.nameOf(quiet)} 님의 소식을 기다리는 중이에요`;
   }
 

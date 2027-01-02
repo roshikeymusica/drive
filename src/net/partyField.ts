@@ -27,6 +27,10 @@ interface Options {
   tell: (peer: number, h: Omit<Knock, 't'>) => void;
 }
 interface Mine extends Own { id: number }
+const DT = 1 / 120;
+const LONGEST = 6; // 이보다 오래 멈췄으면 그만큼만 이어서 계산한다 (초). 5초면 모두와 연결이 끊긴다
+const PARKED: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
+
 /** 한 사람의 컴퓨터와 이어진 것. 그 컴퓨터가 계산하는 차들과 주고받은 충돌 */
 interface Side { wire: Wire; hits: Knock[]; slow: boolean }
 
@@ -46,6 +50,8 @@ export class PartyField implements Rivals {
   private readonly contacts = new Map<string, Contact>();
   private readonly sides = new Map<number, Side>();
   private ghost = 0;
+  /** 내가 자리를 비웠는지. 내 차는 그 자리에 서 있고 아무와도 부딪히지 않는다 */
+  away = false;
   private time = 0;
 
   constructor(private readonly race: Race, ground: Ground, t: Tuning, private readonly o: Options) {
@@ -62,7 +68,7 @@ export class PartyField implements Rivals {
     for (const id of people) add(id, id, { name: o.name(id), color: COLORS[id % COLORS.length]! });
     const alone = people.length === 0;
     this.ai = o.host && ais.length && o.level ? new Field(race, ground, t, o.seed, o.level, ais.length, {
-      slots: ais.map((id) => grid.indexOf(id)), crash: o.crash, ...(!alone && { grace: GRACE, others: () => this.people }),
+      slots: ais.map((id) => grid.indexOf(id)), crash: o.crash, ...(!alone && { grace: GRACE, others: () => this.present }),
     }) : null;
     this.ai?.rivals.forEach((r, i) => this.ids.set(r, AI_ID + i));
     if (!o.host) for (const id of ais) add(id, 0, DRIVERS[id - AI_ID]!);
@@ -73,8 +79,9 @@ export class PartyField implements Rivals {
     }
   }
 
-  private get people(): Rival[] {
-    return [...this.remotes.values()].map((r) => r.remote.rival);
+  /** AI 가 보고 피할 사람들. 자리를 비웠거나 소식이 끊긴 차는 부딪히지 않으니 그냥 지나간다 */
+  private get present(): Rival[] {
+    return [...this.remotes.values()].filter(({ remote }) => !remote.stale).map((r) => r.remote.rival);
   }
   idOf(r: Rival): number {
     return this.ids.get(r)!;
@@ -117,7 +124,8 @@ export class PartyField implements Rivals {
     const them = this.remotes.get(peer)?.remote;
     // 그 사람의 소식이 끊겨서 내 쪽에서 충돌을 껐으면 그것도 알린다
     const ghost = this.closed || (!!them?.last && them.stale);
-    const cars: PacketCar[] = [{ id: mine.id, car, keys, jump: this.jump, ghost, hitAt: mine.hitAt }];
+    const still = this.away ? { ...car, vx: 0, vy: 0, vz: 0, yawRate: 0 } : car;
+    const cars: PacketCar[] = [{ id: mine.id, car: still, keys: this.away ? PARKED : keys, jump: this.jump, ghost, hitAt: mine.hitAt }];
     if (withAi) this.ai?.rivals.forEach((r, i) => {
       cars.push({ id: AI_ID + i, car: r.car, keys: this.ai!.keysOf(i), jump: this.ai!.jumps[i]!, ghost: false, hitAt: this.own[i + 1]!.hitAt });
     });
@@ -126,7 +134,21 @@ export class PartyField implements Rivals {
 
   /** 내 쪽 사정으로 내 차의 충돌을 꺼 두었는지. 상대에게도 알린다 */
   private get closed(): boolean {
-    return this.ghost > 0;
+    return this.ghost > 0 || this.away;
+  }
+
+  /** 화면이 멈췄던 동안의 AI 를 출발한 뒤 until 초까지 이어서 계산한다. 그래서 내가 자리를 비워도 AI 는 손해가 없다 */
+  catchUp(until: number, me: CarState): void {
+    const { race, away } = this;
+    if (!this.ai) return;
+    this.away = true;
+    race.time = Math.max(race.time, until - LONGEST);
+    while (race.time + DT <= until) {
+      race.time += DT;
+      this.step(DT, me);
+    }
+    this.away = away;
+    this.ai.part();
   }
 
   sync(time: number): void {
@@ -138,7 +160,8 @@ export class PartyField implements Rivals {
     const { race, own } = this;
     this.time += dt * 1000;
     this.ghost = Math.max(0, this.ghost - dt);
-    let most = this.ai?.step(dt, me) ?? 0;
+    // 자리를 비운 내 차는 AI 도 보지 않는다
+    let most = this.ai?.step(dt, this.away ? { ...me, x: me.x + 1e4 } : me) ?? 0;
     if (!this.remotes.size) return most;
     own[0]!.car = me;
     this.ai?.rivals.forEach((r, i) => { own[i + 1]!.car = r.car; }); // 복귀하면 다른 객체가 된다

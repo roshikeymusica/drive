@@ -793,6 +793,47 @@ describe('사람 둘과 AI 가 같이 달리기', () => {
     });
   }
 
+  it('방장이 자리를 비운 동안의 AI 는 나중에 몰아서 계산해도 계속 계산한 것과 똑같이 달린다', () => {
+    const grid = [0, 1, AI_ID, AI_ID + 1, AI_ID + 2];
+    const run = (gaps: (t: number) => number) => {
+      const x = new Race(course, false, 0, 60);
+      const car = { ...createCar(x.slot.x, x.slot.z, x.slot.heading), y: ground.height(x.slot.x, x.slot.z), vz: 20 };
+      const field = new PartyField(x, ground, tuning, { grid, me: 0, host: true, level: 'normal', seed, crash: true, name: String, tell: () => {} });
+      x.begin(x.slot);
+      x.phase = 'racing';
+      field.away = true;
+      const at = { ...car };
+      for (let t = 0; t < 20;) { t += gaps(t); field.catchUp(Math.min(t, 20) + 1e-6, car); }
+      expect(car).toEqual(at); // 내 차는 아무 일도 겪지 않는다
+      const mine = field.packet(1, 0, car, { throttle: 1, brake: 0, steer: 0, handbrake: false }, true).cars[0]!;
+      expect(mine).toMatchObject({ ghost: true, keys: { throttle: 0, handbrake: true }, car: { vx: 0, vz: 0 } });
+      return grid.slice(2).map((id) => field.byId(id)!.racer.dist);
+    };
+    const steady = run(() => 0.05);
+    const rough = run((t) => (t < 5 ? 0.05 : 4.5));
+    expect(Math.min(...steady)).toBeGreaterThan(300);
+    rough.forEach((d, i) => expect(d).toBeCloseTo(steady[i]!, 6));
+  });
+
+  it('출발선에 가만히 선 사람 바로 뒤의 AI 도 비켜서 간다', () => {
+    const grid = [0, 1, AI_ID, AI_ID + 1, AI_ID + 2];
+    const x = new Race(course, false, 0, 60);
+    const car = { ...createCar(x.slot.x, x.slot.z, x.slot.heading), y: ground.height(x.slot.x, x.slot.z) };
+    const field = new PartyField(x, ground, tuning, { grid, me: 0, host: true, level: 'normal', seed, crash: true, name: String, tell: () => {} });
+    x.begin(x.slot);
+    x.phase = 'racing';
+    const keys = { throttle: 0, brake: 0, steer: 0, handbrake: true };
+    for (let t = 0; t < 20 * 120; t++) {
+      x.time += DT;
+      if (t % 4 === 0) {
+        field.receive(1, { round: 1, seen: 0, time: x.time * 1000, cars: [{ id: 1, car: { ...field.byId(1)!.car }, keys, jump: 0, ghost: false, hitAt: -1 }] });
+        field.sync(x.time * 1000);
+      }
+      field.step(DT, car);
+    }
+    for (const id of grid.slice(2)) expect(field.byId(id)!.racer.dist).toBeGreaterThan(300);
+  });
+
   it('나간 사람의 차는 바로 없어지고 나머지는 그대로 달린다', () => {
     let left = false;
     const r = race(80, 0, 2, 6, (t, { fields, races }) => {
