@@ -17,8 +17,8 @@ interface Options {
   /** 출발 자리 순서대로 적은 차의 번호 */
   grid: readonly number[];
   me: number;
-  /** AI 를 계산하는 사람 */
-  driver: number;
+  /** AI 를 계산하는 컴퓨터인지 */
+  host: boolean;
   level: Level | null;
   seed: number;
   crash: boolean;
@@ -61,11 +61,11 @@ export class PartyField implements Rivals {
     };
     for (const id of people) add(id, id, { name: o.name(id), color: COLORS[id % COLORS.length]! });
     const alone = people.length === 0;
-    this.ai = me === o.driver && ais.length && o.level ? new Field(race, ground, t, o.seed, o.level, ais.length, {
+    this.ai = o.host && ais.length && o.level ? new Field(race, ground, t, o.seed, o.level, ais.length, {
       slots: ais.map((id) => grid.indexOf(id)), crash: o.crash, ...(!alone && { grace: GRACE, others: () => this.people }),
     }) : null;
     this.ai?.rivals.forEach((r, i) => this.ids.set(r, AI_ID + i));
-    if (me !== o.driver) for (const id of ais) add(id, o.driver, DRIVERS[id - AI_ID]!);
+    if (!o.host) for (const id of ais) add(id, 0, DRIVERS[id - AI_ID]!);
     this.rivals = [...[...this.remotes.values()].map((r) => r.remote.rival), ...(this.ai?.rivals ?? [])];
     this.own = [{ id: me, car: null!, hitAt: -1 }, ...(this.ai?.rivals ?? []).map((r, i) => ({ id: AI_ID + i, car: r.car, hitAt: -1 }))];
     for (const mine of this.own) for (const [id, { remote, peer }] of this.remotes) {
@@ -100,7 +100,7 @@ export class PartyField implements Rivals {
     this.jump = (this.jump + 1) & 255;
     this.ghost = GHOST;
   }
-  /** 나간 사람의 차를 없앤다. AI 를 계산하던 사람이면 AI 도 없어진다. 이미 통과한 차는 순위에 남는다 */
+  /** 나간 사람의 차를 없앤다. 이미 통과한 차는 순위에 남는다 */
   remove(peer: number): void {
     for (const [id, r] of [...this.remotes]) if (r.peer === peer) {
       this.remotes.delete(id);

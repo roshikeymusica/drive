@@ -2,9 +2,9 @@ import { LEVELS } from '../config/ai';
 import { RACE } from '../config/race';
 import { LIMITS, MAX_CARS, ORDERS, type Rules } from '../modes/rules';
 import type { Beat } from './pulse';
-import { CAR_SIZE, TIME, cleanName, cleanPass, flagsOf, getCar, isSeed, num, putCar, readHit, type Hit, type Moment } from './wire';
+import { CAR_SIZE, TIME, cleanName, flagsOf, getCar, isSeed, num, putCar, readHit, type Hit, type Moment } from './wire';
 
-/** Custom Match 에서 주고받는 말. 사람은 들어온 순서대로 번호를 받고(방을 만든 사람은 0), AI 는 AI_ID 부터다 */
+/** Custom Match 에서 주고받는 말. 사람은 들어온 순서대로 번호를 받고(방장은 0), AI 는 AI_ID 부터다 */
 export const AI_ID = 100;
 
 export interface Member {
@@ -17,12 +17,6 @@ export interface Member {
 
 /** 방의 모든 것. 방장이 바꾸고, 바뀔 때마다 통째로 보낸다 */
 export interface RoomState {
-  /** 지금 방장의 번호 */
-  host: number;
-  /** 방장이 바뀐 횟수 */
-  term: number;
-  /** 다음에 들어올 사람의 번호. 새 방장이 이어받아서 번호가 겹치지 않는다 */
-  next: number;
   /** 들어온 순서대로 */
   members: Member[];
   rules: Rules;
@@ -56,14 +50,7 @@ export type PartyMsg = Beat
   | { t: 'finish'; car: number; time: number }
   /** 레이스 시각 at 이 지나도록 통과하지 못했다 */
   | { t: 'late'; at: number }
-  /** close: 나는 방에서 떨어져 나가지만 방장을 넘기는 것은 아니다 */
-  | { t: 'giveup' | 'slow' | 'bye' | 'close' }
-  /** 방장이 나가면서 다음 방장에게만 보낸다 */
-  | { t: 'heir'; password: string }
-  /** host 가 없어졌다. 나는 pick 이 이어받는 것이 맞다고 보고, agree 도 host 가 없어졌다고 했다 */
-  | { t: 'orphan'; host: number; pick: number; agree: number[] }
-  /** 사람끼리 처음 만났을 때. 추방된 사람을 방장이 바뀐 뒤에도 알아볼 때 쓴다 */
-  | { t: 'hi'; id: string }
+  | { t: 'giveup' | 'slow' | 'bye' }
   /** 직접 잇는 데 쓰는 연결 정보. n 은 몇 번째 시도인지 */
   | { t: 'signal'; n: number; data: string }
   /** 직접 이어지지 않은 쌍의 말을 방장이 전한다. 방장에게 보낼 때의 who 는 받을 사람, 방장이 보낼 때는 보낸 사람 */
@@ -102,11 +89,10 @@ function readState(s: unknown): RoomState | null {
   const members = list(s.members, (m) => (isRaw(m) && isId(m.id) && isBool(m.ready) && isBool(m.away) ? { id: m.id, name: cleanName(m.name), ready: m.ready, away: m.away } : null));
   const rules = readRules(s.rules);
   const grid = ids(s.grid);
-  const { seed, finish, rev, locked, secret, racing, host, term, next } = s;
-  if (!isId(host) || !members?.some((m) => m.id === host) || !int(term, 0, 1e6) || !isId(next)) return null;
-  if (!rules || !grid || !isSeed(seed) || !(finish === null || num(finish, RACE.start, 60000))) return null;
+  const { seed, finish, rev, locked, secret, racing } = s;
+  if (!members?.length || !rules || !grid || !isSeed(seed) || !(finish === null || num(finish, RACE.start, 60000))) return null;
   if (!int(rev, 0, 1e9) || !isBool(locked) || !isBool(secret) || !isBool(racing)) return null;
-  return { host, term, next, members, rules, seed, finish, grid, rev, locked, secret, racing };
+  return { members, rules, seed, finish, grid, rev, locked, secret, racing };
 }
 
 function readRow(r: unknown): Row | null {
@@ -141,10 +127,7 @@ export function readParty(text: unknown): PartyMsg | null {
     }
     case 'finish': return isId(m.car) && num(m.time, 1, 36000) ? { t, car: m.car, time: m.time } : null;
     case 'late': return num(m.at, 0, 40000) ? { t, at: m.at } : null;
-    case 'giveup': case 'slow': case 'bye': case 'close': return { t };
-    case 'heir': return typeof m.password === 'string' ? { t, password: cleanPass(m.password) } : null;
-    case 'orphan': return isId(m.host) && isId(m.pick) && Array.isArray(m.agree) && m.agree.length <= AI_ID && m.agree.every(isId) ? { t, host: m.host, pick: m.pick, agree: m.agree } : null;
-    case 'hi': return typeof m.id === 'string' ? { t, id: m.id.slice(0, 40) } : null;
+    case 'giveup': case 'slow': case 'bye': return { t };
     case 'signal': return int(m.n, 0, 1e6) && typeof m.data === 'string' ? { t, n: m.n, data: m.data } : null;
     case 'relay': return isId(m.who) && typeof m.body === 'string' ? { t, who: m.who, body: m.body } : null;
     case 'end': {

@@ -90,6 +90,7 @@ export class CustomMatch extends Match {
   /** 지금 달리고 있거나 방금 끝난 판. 방 화면에서는 null */
   private entry: Start | null = null;
   private cars: PartyField | null = null;
+  /** 방장만 갖고 있다 */
   private judge: Judge | null = null;
   /** 정해진 순위. 아직이면 null */
   private rows: Row[] | null = null;
@@ -100,16 +101,12 @@ export class CustomMatch extends Match {
   private gone = new Set<number>();
   /** 통과한 차들의 기록. 나간 차의 것도 남는다 */
   private times = new Map<number, number>();
-  /** 방장이 나가서 빠진 AI */
-  private dropped = new Set<number>();
   private lateSaid = false;
   private closingSaid = false;
   private keys: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
   private sentAt = 0;
   private aiAt = 0;
   private tableAt = 0;
-  /** 이번 판의 AI 를 계산하는 사람 */
-  private driver = 0;
   /** 통과한 뒤에 보고 있는 차와, 다음에 볼 차 */
   private watching: Rival | null = null;
   private coming: Rival | null = null;
@@ -132,7 +129,7 @@ export class CustomMatch extends Match {
     return this.party!.me;
   }
   private get host(): boolean {
-    return this.party ? this.party.host : this.invited === null;
+    return this.invited === null;
   }
   private get grid(): readonly number[] {
     return this.entry?.grid ?? this.state.grid;
@@ -197,20 +194,18 @@ export class CustomMatch extends Match {
     clearInterval(this.timer);
     this.visitor?.leave();
     this.door?.close();
-    this.party?.leave(this.password);
+    this.party?.leave();
     this.visitor = this.door = null;
     this.room?.close();
     this.room = null;
   }
 
   private makeParty(from: RoomState | null): Party {
-    const host = this.invited === null;
-    return new Party(host, {
-      name: this.name || '나', rules: from?.rules ?? (host ? this.kept : defaultRules()), seed: this.seed || '-', finish: from?.finish ?? null, grid: from?.grid ?? [0], locked: false, secret: this.password !== '',
+    return new Party(this.host, {
+      name: this.name || '나', rules: from?.rules ?? (this.host ? this.kept : defaultRules()), seed: this.seed || '-', finish: from?.finish ?? null, grid: from?.grid ?? [0], locked: false, secret: this.password !== '',
     }, {
       onState: (now, was) => this.changed(now, was),
       onGone: (who, why) => this.someoneLeft(who, why),
-      onHost: (password) => this.promoted(password),
       onStart: (s) => this.begin(s),
       onHit: (peer, h) => this.cars?.hit(peer, h),
       onPacket: (peer, p) => this.cars?.receive(peer, p),
@@ -223,7 +218,7 @@ export class CustomMatch extends Match {
       },
       onEnd: (rows) => this.concluded(rows),
       onClosed: (why) => this.fell(why),
-    }, { dial, id: browserId() });
+    }, { dial });
   }
 
   private connect(): void {
@@ -260,37 +255,24 @@ export class CustomMatch extends Match {
     const door = this.door = new Door({
       full: () => party.state.members.length >= Math.min(MAX_PEOPLE, party.state.rules.cars),
       admit: (link, who) => party.admit(link, who),
-      banned: (who, at) => this.blacklist.has(who.id, at) || party.banned(who, at),
+      banned: (who, at) => this.blacklist.has(who.id, at),
       onOld: () => this.say('버전이 다른 친구가 들어오려고 했어요. 둘 다 새로고침해 주세요'),
     });
     door.password = this.password;
-    door.locked = party.state.locked;
     this.room = openRoom('custom', {
       onLink: (link) => door.knock(link),
       onTrouble: () => {
         // 이미 열린 방에서 링크를 바꾸다가 안 된 것이면 전 링크를 그대로 쓴다
-        if (this.where === 'room') this.say(this.code ? '링크를 바꾸지 못했어요. 전 링크를 그대로 써요' : '방 링크를 만들지 못했어요. 옵션의 방 링크에서 바꾸기를 눌러 주세요');
+        if (this.where === 'room') this.say('링크를 바꾸지 못했어요. 전 링크를 그대로 써요');
         else this.fail('blocked');
       },
       onCode: (code) => {
-        if (this.where === 'room') this.say(this.code ? '방 링크를 바꿨어요. 새 링크를 보내 주세요' : '새 방 링크가 생겼어요');
+        if (this.where === 'room') this.say('방 링크를 바꿨어요. 새 링크를 보내 주세요');
         this.code = code;
         this.where = 'room';
         this.refresh();
       },
     });
-  }
-
-  /** 전 방장이 없어져서 내가 방장이 됐다 */
-  private promoted(password: string | null): void {
-    this.invited = null;
-    this.password = password ?? '';
-    this.room?.close();
-    this.hands.onHost();
-    this.say('내가 방장이 됐어요', 'host');
-    if (password === null) this.say('비밀번호를 받지 못해서 방을 잠갔어요. 비밀번호를 다시 정하고 방을 열어 주세요');
-    this.openDoor(this.party!);
-    this.refresh();
   }
 
   private entered(link: Link): void {
@@ -303,8 +285,6 @@ export class CustomMatch extends Match {
     this.party?.tick();
     this.door?.tick();
     this.visitor?.tick();
-    // 순위를 정한 사람이 나가는 바람에 못 받은 사람이 있으면 내가 다시 보낸다
-    if (this.entry && this.rows && this.party?.state.racing && this.party.referee === this.me) this.party.end(this.rows);
     if (this.stale && !typing()) this.refresh();
     // 다른 탭에 가 있으면 화면은 멈춰도 여기는 돌아간다. 기다리는 사람이 끝을 볼 수 있게 답한다
     if (document.hidden && this.together && this.entry && !this.rows) this.progress((this.party!.shared() - this.entry.at) / 1000);
@@ -317,9 +297,9 @@ export class CustomMatch extends Match {
     if (this.race?.phase === 'ready') this.showReady();
   }
 
-  /** 손님이 방에서 떨어졌다 */
+  /** 손님이 방에서 떨어졌다. 방장이 나가거나 끊기면 메뉴든 레이스든 거기서 끝난다 */
   private fell(why: End | 'kicked'): void {
-    this.trouble = why === 'kicked' ? ['방에서 추방됐어요', '방장이 내보냈어요'] : ['방과 연결이 끊겼어요', '인터넷이 괜찮은지 보고 다시 들어와 주세요'];
+    this.trouble = why === 'kicked' ? ['방에서 추방됐어요', '방장이 내보냈어요'] : ['호스트의 연결이 끊어졌어요', '이 방은 끝났어요'];
     this.panel = null;
     if (!this.entry) {
       this.hangUp();
@@ -331,7 +311,7 @@ export class CustomMatch extends Match {
       if (this.cars) this.cars.over = true;
       this.race!.abort();
       this.table = [];
-    }
+    } else this.say(this.trouble[0]); // 결과표는 그대로 두고 알려 준다
     this.hangUp();
     this.where = 'trouble';
     this.refreshResult();
@@ -343,14 +323,6 @@ export class CustomMatch extends Match {
     if (!this.entry?.grid.includes(who.id) || this.rows) return;
     this.gone.add(who.id);
     this.judge?.quit(who.id, 'left');
-    if (who.id === this.driver) {
-      const lost = this.entry.grid.filter((id) => id >= AI_ID && !this.times.has(id));
-      for (const id of lost) {
-        this.dropped.add(id);
-        this.judge?.drop(id);
-      }
-      if (lost.length) this.say('AI 를 계산하던 방장이 나가서 AI 는 빠졌어요');
-    }
     this.cars?.remove(who.id);
     const { rivals } = this;
     if (this.watching && !rivals.includes(this.watching)) this.watching = null;
@@ -376,8 +348,6 @@ export class CustomMatch extends Match {
       if (this.rows) this.refreshResult();
       return;
     }
-    // 남들이 달리는 동안에는 그 판의 출발 자리와 맵을 건드리지 않는다
-    if (was && now.racing) return this.refresh();
     if (this.host) {
       if (!this.placing) this.arrange();
       return;
@@ -402,8 +372,7 @@ export class CustomMatch extends Match {
       if (!old) this.say(`${m.name} 님이 들어왔어요`);
       else if (m.away && !old.away && m.id !== this.me) this.say(`${m.name} 님이 자리를 비웠어요`, `away${m.id}`);
     }
-    if (now.host !== was.host && !this.host) this.say(`${now.members.find((m) => m.id === now.host)!.name} 님이 방장이 됐어요`, 'host');
-    if (this.host || now.host !== was.host) return; // 내가 바꾼 것은 안다
+    if (this.host) return; // 내가 바꾼 것은 안다
     const names: string[] = [];
     const a = now.rules;
     const b = was.rules;
@@ -421,7 +390,7 @@ export class CustomMatch extends Match {
 
   /** 방장: 출발 자리를 다시 정하고 거기에 맞춰 세운다 */
   private arrange(): void {
-    if (this.race?.phase !== 'ready' || this.state.racing) return;
+    if (this.race?.phase !== 'ready') return;
     const before = JSON.stringify([this.state.grid, this.rules]);
     this.placing = true;
     this.party!.set({ grid: this.order() });
@@ -477,14 +446,13 @@ export class CustomMatch extends Match {
     this.judge = this.rows = this.watching = this.coming = null;
     this.broken = this.lateSaid = this.closingSaid = false;
     this.times.clear();
-    this.dropped.clear();
     this.gone.clear();
     this.names.clear();
     this.sentAt = this.aiAt = this.tableAt = 0;
   }
 
   protected lineUp(course: Course): void {
-    if (this.host && !this.entry && !this.state.racing) {
+    if (this.host && !this.entry) {
       this.placing = true;
       this.party!.set({ seed: this.seed, finish: course.road.finish, grid: this.order() });
       this.placing = false;
@@ -500,7 +468,7 @@ export class CustomMatch extends Match {
   protected makeField(race: Race, ground: Ground): PartyField | null {
     const { rules, grid, me } = this;
     this.cars = grid.length < 2 || !grid.includes(me) ? null : new PartyField(race, ground, defaultTuning(), {
-      grid, me, driver: this.driver, level: rules.ai, seed: seedFromText(this.seed), crash: rules.crash, name: (id) => this.nameOf(id), tell: (peer, h) => this.party?.hit(peer, h),
+      grid, me, host: this.host, level: rules.ai, seed: seedFromText(this.seed), crash: rules.crash, name: (id) => this.nameOf(id), tell: (peer, h) => this.party?.hit(peer, h),
     });
     return this.cars;
   }
@@ -510,18 +478,17 @@ export class CustomMatch extends Match {
   protected start(): void {
     if (this.waiting) this.settleGoal();
     const { party } = this;
-    if (!party!.ready || this.state.racing || (party!.others.length && !this.loaded)) return;
+    if (!party!.ready || (party!.others.length && !this.loaded)) return;
     party!.start();
   }
 
   private begin(s: Start): void {
     this.reset();
     this.entry = s;
-    this.driver = this.state.host;
     this.panel = null;
     const people = s.grid.filter((id) => id < AI_ID);
     this.names = new Map(s.grid.map((id) => [id, this.nameOf(id)]));
-    this.judge = new Judge(s.grid, people, this.kind === 'duel', this.kind === 'rank' ? this.rules.limit : null);
+    this.judge = this.host ? new Judge(s.grid, people, this.kind === 'duel', this.kind === 'rank' ? this.rules.limit : null) : null;
     super.start();
   }
 
@@ -555,7 +522,7 @@ export class CustomMatch extends Match {
     cars.sync(time);
     if (!car || f.now - this.sentAt < SEND_EVERY) return;
     this.sentAt = f.now;
-    const withAi = this.driver === this.me && f.now - this.aiAt >= AI_EVERY;
+    const withAi = this.host && f.now - this.aiAt >= AI_EVERY;
     if (withAi) this.aiAt = f.now;
     for (const id of party.others) if (entry.grid.includes(id)) party.cast(id, cars.packet(id, time, car, this.keys, withAi));
   }
@@ -577,12 +544,12 @@ export class CustomMatch extends Match {
       this.crossed(id, racer.finish);
     };
     if (!race!.gaveUp) check(this.me, race!.me);
-    if (this.driver === this.me) for (const r of cars?.rivals ?? []) if (cars!.idOf(r) >= AI_ID) check(cars!.idOf(r), r.racer);
+    if (this.host) for (const r of cars?.rivals ?? []) if (cars!.idOf(r) >= AI_ID) check(cars!.idOf(r), r.racer);
   }
 
   /** 차 한 대가 통과했다 */
   private crossed(id: number, time: number): void {
-    if (!this.entry || this.rows || this.times.has(id) || this.dropped.has(id)) return;
+    if (!this.entry || this.rows || this.times.has(id)) return;
     this.times.set(id, time);
     this.judge?.finish(id, time);
     const racer = id === this.me ? this.race!.me : this.cars?.byId(id)?.racer;
@@ -609,7 +576,7 @@ export class CustomMatch extends Match {
       this.party!.late(deadline);
       this.judge?.late(this.me, deadline);
     }
-    if (this.party!.referee === this.me && this.judge?.over(time)) {
+    if (this.judge?.over(time)) {
       const { cars } = this;
       const { length } = race.course;
       this.party!.end(this.judge.rows((id) => length - (id === this.me ? race.me.dist : cars?.byId(id)?.racer.dist ?? 0)));
@@ -639,7 +606,7 @@ export class CustomMatch extends Match {
   protected standing(): Standing[] {
     if (!this.listed || !this.entry) return [];
     const { race, rows, cars } = this;
-    const list: Row[] = rows ?? this.grid.filter((car) => !this.dropped.has(car)).map((car): Row => {
+    const list: Row[] = rows ?? this.grid.map((car): Row => {
       const racer = car === this.me ? race!.me : cars?.byId(car)?.racer;
       const time = this.times.get(car) ?? null;
       const out = car === this.me && race!.gaveUp ? 'gaveup' : this.gone.has(car) ? 'left' : null;
@@ -787,7 +754,7 @@ export class CustomMatch extends Match {
       },
     ];
     if (this.where !== 'room') return [...rows, this.bansRow()];
-    if (!this.host || state.racing) return [...rows.map(({ name, value, note, off, edit }) => ({ name, value: edit?.unit ? (value ? `${meters(Number(value))}` : '기본') : value, note: note ?? '', off: !!off })), ...(this.host ? this.roomRows() : [])];
+    if (!this.host) return rows.map(({ name, value, note, off, edit }) => ({ name, value: edit?.unit ? (value ? `${meters(Number(value))}` : '기본') : value, note: note ?? '', off: !!off }));
     return [...rows, ...this.roomRows()];
   }
 
@@ -848,7 +815,7 @@ export class CustomMatch extends Match {
     this.shownWhere = this.where;
     this.stale = false;
     if (this.panel !== null) return this.showPanel(key === 0);
-    const { where, host, state } = this;
+    const { where, host } = this;
     const main: Choice = { name: '메인으로', run: () => this.hands.onMain() };
     const out: Choice = { name: '나가기', run: () => this.hands.onMain() };
     let title = 'Custom Match';
@@ -895,10 +862,10 @@ export class CustomMatch extends Match {
       about = this.status();
       options = this.options();
       const mine = this.state.members.find((m) => m.id === this.me);
-      const blocked = host ? !this.party!.ready || state.racing || (this.party!.others.length > 0 && !this.loaded) : !this.loaded;
+      const blocked = host ? !this.party!.ready || (this.party!.others.length > 0 && !this.loaded) : !this.loaded;
       choices = host ? [
         { name: '시작하기', blocked, run: () => this.start() },
-        { name: '링크 복사', blocked: !this.code, run: () => { if (this.code) void this.ui.copy(roomLink('custom', this.code)); } },
+        { name: '링크 복사', run: () => void this.ui.copy(roomLink('custom', this.code)) },
         out,
       ] : [
         mine?.ready ? { name: '준비 취소', run: () => this.party!.setReady(false) } : { name: '준비하기', blocked, run: () => { if (this.loaded) this.party!.setReady(true); } },
@@ -914,7 +881,7 @@ export class CustomMatch extends Match {
     if (key === 0) document.querySelector('#friend-note')!.textContent = '';
     this.ui.people(where !== 'room' ? [] : this.state.members.map((m) => ({
       name: m.id === this.me ? `${m.name} (나)` : m.name,
-      tags: [...(m.id === state.host ? ['방장'] : m.ready ? ['준비됨'] : []), ...(m.away ? ['자리 비움'] : [])],
+      tags: [...(m.id === 0 ? ['방장'] : m.ready ? ['준비됨'] : []), ...(m.away ? ['자리 비움'] : [])],
     })), true);
   }
   private shownWhere: Where | null = null;

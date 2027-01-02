@@ -9,19 +9,14 @@ export type Beat = { t: 'ping'; a: number } | { t: 'pong'; a: number; b: number 
 export class Pulse {
   /** 달리는 중에는 시각이 튀지 않게 시계를 바꾸지 않는다 */
   racing = false;
-  /** 상대가 알려 준 시각과 내 시계의 차이 (ms) */
-  offset = 0;
+  private offset = 0;
   private samples: { rtt: number; offset: number }[] = [];
   private slowSince: number | null = null;
   private last: number;
   private ticked: number;
 
   /** follow 면 상대의 시계를 따른다 */
-  constructor(
-    private readonly say: (m: Beat) => void, private readonly follow: boolean, private readonly now: () => number,
-    /** 상대에게 알려 주는 내 시각 */
-    private readonly stamp: () => number = now,
-  ) {
+  constructor(private readonly say: (m: Beat) => void, private readonly follow: boolean, private readonly now: () => number) {
     this.last = this.ticked = now();
   }
 
@@ -47,11 +42,6 @@ export class Pulse {
     return this.samples.length >= 3;
   }
 
-  /** 잰 것을 지우고 다시 잰다 */
-  fresh(): void {
-    this.samples = [];
-  }
-
   /** 1초에 네 번쯤 부른다. 끊긴 것으로 보이면 false */
   tick(): boolean {
     const now = this.now();
@@ -74,7 +64,7 @@ export class Pulse {
 
   /** 맥박이면 처리하고 true */
   take(m: { t: string }): boolean {
-    if (m.t === 'ping') this.say({ t: 'pong', a: (m as Beat).a, b: this.stamp() });
+    if (m.t === 'ping') this.say({ t: 'pong', a: (m as Beat).a, b: this.now() });
     else if (m.t === 'pong') this.measure((m as Beat & { t: 'pong' }).a, (m as Beat & { t: 'pong' }).b);
     else return false;
     return true;
