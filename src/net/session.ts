@@ -62,10 +62,6 @@ export class Session {
   shared(t = this.now()): number {
     return this.pulse.shared(t);
   }
-  /** 왕복 지연 (ms) */
-  get rtt(): number {
-    return this.pulse.rtt;
-  }
 
   /** 1초에 네 번쯤 부른다 */
   tick(): void {

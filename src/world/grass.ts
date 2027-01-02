@@ -176,10 +176,6 @@ export class GrassField {
     this.root.remove(t.mesh);
     t.mesh.geometry.dispose();
   }
-
-  get count(): number {
-    return this.tiles.size;
-  }
 }
 
 function grassMaterial(): THREE.MeshStandardMaterial {

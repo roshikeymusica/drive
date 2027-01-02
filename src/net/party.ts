@@ -369,9 +369,6 @@ export class Party {
   silence(id: number): number {
     return this.peers.get(id)?.pulse.silence ?? 0;
   }
-  rtt(id: number): number {
-    return this.peers.get(id)?.pulse.rtt ?? 0;
-  }
   /** 직접 이어졌는지. 아니면 방장이 전한다 */
   direct(id: number): boolean {
     return !!this.peers.get(id)?.link;

@@ -37,10 +37,6 @@ export class Pulse {
     const last = this.samples.slice(-5).map((s) => s.rtt).sort((a, b) => a - b);
     return last[last.length >> 1] ?? 0;
   }
-  /** 시계를 맞출 만큼 재 봤는지 */
-  get steady(): boolean {
-    return this.samples.length >= 3;
-  }
 
   /** 1초에 네 번쯤 부른다. 끊긴 것으로 보이면 false */
   tick(): boolean {
