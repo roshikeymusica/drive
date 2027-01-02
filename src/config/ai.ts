@@ -8,7 +8,7 @@ export type Level = 'easy' | 'normal' | 'hard';
  */
 export const LEVELS: Record<Level, {
   name: string;
-  /** 커브에서 접지를 얼마나 끝까지 쓰는지 */
+  /** 커브에서 접지를 얼마나 끝까지 쓰는지. 1 을 조금 넘으면 바깥으로 살짝 밀리면서까지 빠르게 돈다 */
   skill: readonly [number, number];
   /** 커브를 잘못 보고 빨리 들어가는 확률 */
   slip: readonly [number, number];
@@ -34,8 +34,8 @@ export const LEVELS: Record<Level, {
     drift: 10, slide: 24, foresight: 3, racingLine: 0.35,
   },
   hard: {
-    name: '어려움', skill: [0.84, 0.95], slip: [0.01, 0.04], boostDelay: [0, 0.3], boostMiss: 0,
-    drift: 11, slide: 27, foresight: 4, racingLine: 0.6,
+    name: '어려움', skill: [0.84, 1.03], slip: [0.01, 0.04], boostDelay: [0, 0.3], boostMiss: 0,
+    drift: 11, slide: 27, foresight: 4, racingLine: 0.8,
   },
 };
 
