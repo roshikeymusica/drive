@@ -1,4 +1,6 @@
 import type { DataConnection, PeerOptions } from 'peerjs';
+import { readAddresses } from './address';
+import { CLOGGED, FAST, dialer } from './dial';
 import type { Link } from './door';
 
 /** 방을 찾고 두 브라우저를 잇는 일은 PeerJS 와 그 무료 중계 서버에 맡긴다 */
@@ -8,8 +10,6 @@ export type RoomKind = keyof typeof PREFIX;
 const WAIT = 20000; // 이만큼 기다려도 이어지지 않으면 막힌 것으로 본다 (ms)
 const RETRY = 3000;
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
-const FAST = { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 } as const;
-const CLOGGED = 4000; // 밀린 것이 이보다 많으면 그 순간의 상태는 건너뛴다 (바이트)
 
 /** missing: 없는 방, blocked: 서버나 네트워크 문제 */
 export type Trouble = 'missing' | 'blocked';
@@ -32,6 +32,9 @@ function options(): PeerOptions {
   return host ? { debug: 0, host, port: Number(port), path: '/', secure: false, config: { iceServers: [] } } : { debug: 0 };
 }
 
+/** 방 안의 사람끼리 직접 이을 때도 PeerJS 와 같은 무료 서버로 길을 찾는다 */
+export const dial = dialer(async () => options().config as RTCConfiguration | undefined ?? (await import('peerjs')).util.defaultConfig);
+
 /** 이어진 연결을 꼭 가는 길 하나와 빠른 길 하나로 만든다 */
 function wire(conn: DataConnection): Link {
   const none = () => {};
@@ -42,6 +45,7 @@ function wire(conn: DataConnection): Link {
     send: (text) => { if (conn.open) void conn.send(text); },
     fast: (data) => { if (fast.readyState === 'open' && fast.bufferedAmount < CLOGGED) fast.send(data); },
     close: () => conn.close({ flush: true }),
+    addresses: () => readAddresses(conn.peerConnection),
   };
   fast.onmessage = (e) => link.onFast(e.data);
   conn.on('data', (d) => link.onText(d));

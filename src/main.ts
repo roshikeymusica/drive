@@ -250,6 +250,7 @@ function start(): void {
   const forMatch: Handlers = {
     onMap: (fresh) => (fresh ? seedBar.set(randomSeed()) : seedBar.again()),
     onMain: () => goTitle(),
+    onHost: () => seedBar.showAddress('custom', null),
     onSeed: (seed) => seedBar.set(seed),
     onFriend: () => playFriend(null, () => seedBar.again()),
     onAi: () => {

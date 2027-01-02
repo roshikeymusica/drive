@@ -8,7 +8,7 @@ export type Msg =
   | { t: 'hello'; v: string; name: string; id: string }
   | { t: 'ask'; left: number }
   | { t: 'pass'; text: string }
-  | { t: 'in' | 'old' | 'full' | 'locked' | 'tries' }
+  | { t: 'in' | 'old' | 'full' | 'locked' | 'tries' | 'banned' }
   // Duel 에서 하는 말
   | { t: 'welcome'; name: string; seed: string }
   | { t: 'behind' | 'giveup' | 'slow' | 'bye' }
@@ -57,7 +57,7 @@ export function readMsg(text: unknown): Msg | null {
     case 'ask': return num(m.left, 1, 99) ? { t, left: m.left } : null;
     case 'pass': return typeof m.text === 'string' ? { t, text: cleanPass(m.text) } : null;
     case 'welcome': return isSeed(m.seed) ? { t, name: cleanName(m.name), seed: m.seed } : null;
-    case 'in': case 'old': case 'full': case 'locked': case 'tries': case 'behind': case 'giveup': case 'slow': case 'bye': return { t };
+    case 'in': case 'old': case 'full': case 'locked': case 'tries': case 'banned': case 'behind': case 'giveup': case 'slow': case 'bye': return { t };
     case 'ping': return num(m.a, -TIME, TIME) ? { t, a: m.a } : null;
     case 'pong': return num(m.a, -TIME, TIME) && num(m.b, -TIME, TIME) ? { t, a: m.a, b: m.b } : null;
     case 'map': case 'ready': return isSeed(m.seed) ? { t, seed: m.seed } : null;

@@ -28,6 +28,8 @@ export interface Handlers {
   /** 맵을 다시 깐다. fresh 면 새 시드로 */
   onMap: (fresh: boolean) => void;
   onMain: () => void;
+  /** 손님이던 내가 방장이 됐다. 주소에서 전 방의 링크를 지운다 */
+  onHost: () => void;
   /** 그 시드의 맵을 깐다 */
   onSeed: (seed: string) => void;
   /** Duel 에서 친구 상대, AI 상대로 넘어간다 */

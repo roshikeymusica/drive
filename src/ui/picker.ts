@@ -192,6 +192,7 @@ export class Picker {
     if (extra) {
       const b = el('button', extra.name);
       b.type = 'button';
+      b.setAttribute('aria-label', `${name} ${extra.name}`);
       b.addEventListener('click', extra.run);
       this.add(b);
     }
