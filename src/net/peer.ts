@@ -8,6 +8,7 @@ import type { Link } from './door';
 const PREFIX = { duel: 'roshikey-drive-', custom: 'roshikey-drive-custom-' } as const;
 export type RoomKind = keyof typeof PREFIX;
 const WAIT = 20000; // 이만큼 기다려도 이어지지 않으면 막힌 것으로 본다 (ms)
+const AGAIN = 6000; // 이만큼 답이 없으면 한 번 더 건다
 const RETRY = 3000;
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 
@@ -117,31 +118,61 @@ export function openRoom(kind: RoomKind, on: RoomEvents & { onCode(code: string)
 
 export function joinRoom(kind: RoomKind, code: string, on: RoomEvents): Room {
   let closed = false;
-  let stop = () => {};
+  let linked = false;
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  const peers: import('peerjs').Peer[] = [];
+  const drop = (but?: import('peerjs').Peer) => { for (const p of peers) if (p !== but) p.destroy(); };
+  const fail = (why: Trouble) => {
+    clearTimeout(giveUp);
+    clearTimeout(again);
+    if (closed || linked) return;
+    closed = true;
+    drop();
+    on.onTrouble(why);
+  };
   void import('peerjs').then(({ Peer }) => {
     if (closed) return;
-    const peer = new Peer(options());
-    stop = () => peer.destroy();
-    let linked = false;
-    const fail = (why: Trouble) => {
-      clearTimeout(giveUp);
-      if (closed || linked) return;
-      closed = true;
-      peer.destroy();
-      on.onTrouble(why);
-    };
-    const giveUp = setTimeout(() => fail('blocked'), WAIT);
-    peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? 'missing' : 'blocked'));
-    peer.on('open', () => {
-      const conn = peer.connect(PREFIX[kind] + code, { reliable: true, serialization: 'raw' });
-      conn.on('error', () => fail('blocked'));
-      conn.on('open', () => {
-        if (closed) return;
-        linked = true;
-        clearTimeout(giveUp);
-        on.onLink(wire(conn));
+    giveUp = setTimeout(() => fail('blocked'), WAIT);
+    let dead = 0;
+    /** 첫 접속이 잘못되거나 답이 없으면, 기다리던 것은 그대로 두고 새로 접속해서 건다. 먼저 이어진 것을 쓴다 */
+    const call = () => {
+      const peer = new Peer(options());
+      peers.push(peer);
+      clearTimeout(again);
+      again = setTimeout(call, AGAIN);
+      let failed = false;
+      const wrong = () => {
+        if (closed || linked || failed) return;
+        failed = true;
+        peer.destroy();
+        if (++dead < peers.length) return;
+        if (dead > 1) return fail('blocked');
+        clearTimeout(again);
+        again = setTimeout(call, 1000);
+      };
+      peer.on('error', (e) => (e.type === 'peer-unavailable' ? fail('missing') : wrong()));
+      peer.on('open', () => {
+        const conn = peer.connect(PREFIX[kind] + code, { reliable: true, serialization: 'raw' });
+        conn.on('error', wrong);
+        conn.on('open', () => {
+          if (closed || linked) return;
+          linked = true;
+          clearTimeout(giveUp);
+          clearTimeout(again);
+          drop(peer);
+          on.onLink(wire(conn));
+        });
       });
-    });
-  }, () => { if (!closed) on.onTrouble('blocked'); });
-  return { close: () => { closed = true; stop(); } };
+    };
+    call();
+  }, () => fail('blocked'));
+  return {
+    close: () => {
+      closed = true;
+      clearTimeout(giveUp);
+      clearTimeout(again);
+      drop();
+    },
+  };
 }

@@ -30,7 +30,7 @@ const WAIT = 120000; // 비밀번호를 적는 동안 기다려 주는 시간
 const HELLO = 10000; // 인사도 없는 연결을 기다려 주는 시간
 const LOOKS = 6; // IP 가 늦게 읽힐 수 있어서 이만큼 다시 본다
 const LOOK_EVERY = 250;
-const CROWD = 8; // 문 앞에서 한꺼번에 기다릴 수 있는 사람 수
+const CROWD = 12; // 문 앞에서 한꺼번에 기다릴 수 있는 사람 수
 
 interface Caller {
   link: Link; pulse: Pulse; guest: Guest | null; tries: number; since: number;

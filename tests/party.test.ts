@@ -299,7 +299,7 @@ function crowd(n: number, o: { rtt?: number; loss?: number; blocked?: [number, n
   const parties: Party[] = [];
   const make = (i: number) => {
     const log: Log = logs[i] = { states: [], gone: [], starts: [], hits: 0, finishes: [], ends: [], closed: [], late: [], quits: [] };
-    parties[i] = new Party(i === 0, { name: `${i}`, rules: { ...defaultRules(), cars: 6 }, seed: '노을', finish: null, grid: [0], locked: false, secret: !!o.password }, {
+    parties[i] = new Party(i === 0, { name: `${i}`, rules: defaultRules(), seed: '노을', finish: null, grid: [0], locked: false, secret: !!o.password }, {
       onState: (s) => log.states.push(s), onGone: (who, why) => { log.gone.push(`${who.name} ${why}`); judges[i]?.quit(who.id, 'left'); fields[i]?.remove(who.id); }, onStart: (s) => log.starts.push(s),
       onHit: (peer, h) => { log.hits++; fields[i]?.hit(peer, h); }, onPacket: (peer, p) => { got.add(`${peer}>${i}`); fields[i]?.receive(peer, p); },
       onFinish: (car, time) => { log.finishes.push([car, time]); judges[i]?.finish(car, time); }, onLate: (car, at) => { log.late.push(car); judges[i]?.late(car, at); }, onGiveUp: (car) => log.quits.push(car),
@@ -344,11 +344,38 @@ function agree(c: Crowd, who: number[], host: number) {
   expect(who.filter((i) => c.parties[i]!.host)).toEqual([host]);
 }
 
-describe('사람 넷', () => {
+describe('여러 사람', () => {
   it('모두 서로 직접 이어지고 같은 방을 본다', () => {
     const c = crowd(MAX_PEOPLE);
-    agree(c, [0, 1, 2, 3], 0);
+    agree(c, Array.from({ length: 12 }, (_, i) => i), 0);
     for (const p of c.parties) expect(p.others.every((id) => p.direct(id))).toBe(true);
+  });
+
+  it('12명이 달리는 중에 몇 명이 나가고 꺼지고 추방돼도 나머지는 같은 방에 있다', async () => {
+    const c = crowd(12, { rtt: 80, loss: 0.02, blocked: [[1, 2], [3, 4], [5, 11]] });
+    c.parties[0]!.set({ grid: Array.from({ length: 12 }, (_, i) => i) });
+    c.parties[0]!.start();
+    c.run(1000);
+    c.parties[2]!.leave();
+    c.dead.add(7).add(8);
+    await c.parties[0]!.kick(4);
+    c.run(7000);
+    agree(c, [0, 1, 3, 5, 6, 9, 10, 11], 0);
+    for (const i of [1, 5, 11]) expect([...c.logs[i]!.gone].sort()).toEqual(['2 left', '4 kicked', '7 lost', '8 lost']);
+    c.parties[11]!.finish(11, 70);
+    c.run(500);
+    for (const i of [0, 1, 3, 5, 6, 9, 10]) expect(c.logs[i]!.finishes).toEqual([[11, 70]]);
+  });
+
+  it('차의 색은 모두에게 같고 서로 다르다. 번호가 12를 넘어도 그렇다', () => {
+    const grid = [0, 5, 12, 17, 24, 3];
+    const seen = grid.map((me) => {
+      const x = new Race(course, false, grid.indexOf(me), 60);
+      const f = new PartyField(x, ground, tuning, { grid, me, host: me === 0, level: null, seed, crash: true, name: String, tell: () => {} });
+      return Object.fromEntries(f.rivals.map((r) => [f.idOf(r), r.color.join()]));
+    });
+    for (const id of grid) expect(new Set(seen.filter((_, i) => grid[i] !== id).map((s) => s[id])).size).toBe(1);
+    expect(new Set(seen.flatMap((s) => Object.values(s))).size).toBe(grid.length);
   });
 
   it('막힌 쌍은 방장이 전하고, 나머지는 직접 간다', () => {
@@ -742,57 +769,80 @@ describe('사람 둘과 AI 가 같이 달리기', () => {
     });
   }
 
-  for (const [rtt, loss] of [[20, 0], [80, 0.02], [150, 0.02]] as const) {
-    it(`지연 ${rtt}ms, 손실 ${loss * 100}%: 넷이서 한 쌍이 막힌 채로 달린다`, () => {
-      const c = crowd(4, { rtt, loss, blocked: [[1, 2]] });
-      const grid = [0, 1, 2, 3, AI_ID, AI_ID + 1];
-      c.parties[0]!.set({ grid });
-      c.parties[0]!.start();
-      const at = c.parties[0]!.shared() + 3600;
-      c.run(3600 - 1000);
-      const races = c.parties.map((p) => new Race(course, false, grid.indexOf(p.me), 60));
-      const cars = races.map((x) => ({ ...createCar(x.slot.x, x.slot.z, x.slot.heading), y: ground.height(x.slot.x, x.slot.z) }));
-      c.parties.forEach((p, i) => { c.fields[i] = new PartyField(races[i]!, ground, tuning, { grid, me: p.me, host: i === 0, level: 'easy', seed, crash: true, name: String, tell: (peer, h) => p.hit(peer, h) }); });
-      races.forEach((x) => x.begin(x.slot));
-      const track = trackOf(course);
-      const drivers = cars.map((car, i) => new Driver(50 + i, 0, 'normal', track, tuning, track.aside(0, car.x, car.z)));
-      const keys: CarInput[] = cars.map(() => ({ throttle: 0, brake: 0, steer: 0, handbrake: true }));
-      const off = { direct: [] as number[], relayed: [] as number[] };
-      const still = [0, 1, 2, 3];
-      let now = 0;
-      for (let f = 0; f < 22 * 60; f++) {
-        c.run(1000 / 60);
-        now = (c.parties[1]!.shared() - at) / 1000;
-        for (const i of still) {
-          const [p, x, field, car] = [c.parties[i]!, races[i]!, c.fields[i]!, cars[i]!];
-          const since = (p.shared() - at) / 1000;
-          for (let k = 0; k < 2; k++) {
-            if (k === 0 && f % 2 === 0 && x.phase === 'racing') keys[i] = drivers[i]!.think(DT * 4, car, track.see(x.me.dist, car), field.near(x.me.dist), x.me);
-            const held = x.control(keys[i]!, car);
-            stepCar(car, held, tuning, DT, ground);
-            x.step(DT, car, held);
-            field.step(DT, car);
-          }
-          if (x.phase === 'countdown') x.left = Math.max(1e-6, -since);
-          else x.time = Math.max(0, since);
-          field.sync(p.shared());
-          for (const id of p.others) p.cast(id, field.packet(id, p.shared(), car, x.control(keys[i]!, car), i === 0 && f % 3 === 0));
+  /** 사람 n 명과 AI 가 각자의 컴퓨터에서 달린다. 1번과 2번은 직접 이어지지 않는다 */
+  const together = (n: number, ais: number, rtt: number, loss: number, seconds: number, full = false) => {
+    const c = crowd(n, { rtt, loss, blocked: [[1, 2]] });
+    const who = Array.from({ length: n }, (_, i) => i);
+    const grid = [...who, ...Array.from({ length: ais }, (_, i) => AI_ID + i)];
+    c.parties[0]!.set({ grid });
+    c.parties[0]!.start();
+    const at = c.parties[0]!.shared() + 3600;
+    c.run(3600 - 1000);
+    const races = c.parties.map((p) => new Race(course, false, grid.indexOf(p.me), 60));
+    const cars = races.map((x) => ({ ...createCar(x.slot.x, x.slot.z, x.slot.heading), y: ground.height(x.slot.x, x.slot.z) }));
+    c.parties.forEach((p, i) => { c.fields[i] = new PartyField(races[i]!, ground, tuning, { grid, me: p.me, host: i === 0, level: 'easy', seed, crash: true, name: String, tell: (peer, h) => p.hit(peer, h) }); });
+    races.forEach((x) => x.begin(x.slot));
+    const track = trackOf(course);
+    const drivers = cars.map((car, i) => new Driver(50 + i, 0, 'normal', track, tuning, track.aside(0, car.x, car.z)));
+    const keys: CarInput[] = cars.map(() => ({ throttle: 0, brake: 0, steer: 0, handbrake: true }));
+    const off = { near: [] as number[], far: [] as number[], relayed: [] as number[] };
+    /** 사람마다 한 화면을 계산하는 데 걸린 시간(ms)의 합과, 보낸 묶음의 수와 크기 */
+    const cost = who.map(() => 0);
+    const sent = who.map(() => ({ n: 0, bytes: 0 }));
+    for (let f = 0; f < seconds * 60; f++) {
+      c.run(1000 / 60);
+      for (const i of who) {
+        const [p, x, field, car] = [c.parties[i]!, races[i]!, c.fields[i]!, cars[i]!];
+        const since = (p.shared() - at) / 1000;
+        for (let k = 0; k < 2; k++) {
+          if (k === 0 && f % 2 === 0 && x.phase === 'racing') keys[i] = drivers[i]!.think(DT * 4, car, track.see(x.me.dist, car), field.near(x.me.dist), x.me);
+          const held = x.control(keys[i]!, car);
+          stepCar(car, held, tuning, DT, ground);
+          x.step(DT, car, held);
+          const t = performance.now();
+          field.step(DT, car);
+          cost[i]! += performance.now() - t;
         }
-        if (now < 1) continue;
-        for (const i of still) for (const j of still) {
-          const seen = i === j ? null : c.fields[i]!.byId(j);
-          if (seen) off[i + j === 3 && i * j === 2 ? 'relayed' : 'direct'].push(Math.hypot(seen.car.x - cars[j]!.x, seen.car.z - cars[j]!.z));
+        if (x.phase === 'countdown') x.left = Math.max(1e-6, -since);
+        else x.time = Math.max(0, since);
+        const t = performance.now();
+        field.sync(p.shared());
+        cost[i]! += performance.now() - t;
+        const withAi = i === 0 && f % 3 === 0;
+        const now = f * 1000 / 60;
+        for (const id of p.others) if (field.due(id, now, car, withAi || full)) {
+          const packet = field.packet(id, p.shared(), car, x.control(keys[i]!, car), withAi);
+          sent[i]!.n++;
+          sent[i]!.bytes += 16 + 68 * packet.cars.length + 93; // 93 은 인터넷으로 보낼 때 붙는 것
+          p.cast(id, packet);
         }
       }
-      const at95 = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length * 0.95)]!;
-      console.log(`${rtt}ms 넷: 직접 95% ${at95(off.direct).toFixed(2)} m, 전달 95% ${at95(off.relayed).toFixed(2)} m, 최대 ${Math.max(...off.direct, ...off.relayed).toFixed(2)} m`);
-      expect(at95(off.direct)).toBeLessThan(3);
-      expect(at95(off.relayed)).toBeLessThan(5);
+      if ((c.parties[1]!.shared() - at) / 1000 < 1) continue;
+      for (const i of who) for (const j of who) {
+        const seen = i === j ? null : c.fields[i]!.byId(j);
+        if (!seen) continue;
+        const gap = Math.hypot(cars[i]!.x - cars[j]!.x, cars[i]!.z - cars[j]!.z);
+        off[i + j === 3 && i * j === 2 ? 'relayed' : gap < 40 ? 'near' : 'far'].push(Math.hypot(seen.car.x - cars[j]!.x, seen.car.z - cars[j]!.z));
+      }
+    }
+    const at95 = (v: number[]) => (v.length ? v.sort((a, b) => a - b)[Math.floor(v.length * 0.95)]! : 0);
+    const r = { near: at95(off.near), far: at95(off.far), relayed: at95(off.relayed) };
+    const rate = (i: number) => `${Math.round(sent[i]!.n / seconds)}번 ${Math.round(sent[i]!.bytes * 8 / 1000 / seconds)}kbps`;
+    const each = (i: number) => (cost[i]! / seconds / 60).toFixed(2);
+    console.log(`${n}명 AI ${ais} ${rtt}ms${full ? ' (모두에게 자주)' : ''}: 어긋남 95% 가까이 ${r.near.toFixed(2)} 멀리 ${r.far.toFixed(2)} 전달 ${r.relayed.toFixed(2)} m, 초당 방장 ${rate(0)}, 손님 ${rate(n - 1)}, 화면마다 방장 ${each(0)}ms 손님 ${each(n - 1)}ms`);
+    return { c, races, who, off: r };
+  };
+
+  for (const [n, ais, rtt, loss] of [[4, 2, 20, 0], [4, 2, 80, 0.02], [4, 2, 150, 0.02], [8, 4, 20, 0], [8, 4, 80, 0.02], [8, 4, 150, 0.02], [12, 0, 20, 0], [12, 0, 80, 0.02], [12, 0, 150, 0.02]] as const) {
+    it(`지연 ${rtt}ms, 손실 ${loss * 100}%: ${n}명과 AI ${ais}대가 한 쌍이 막힌 채로 달린다`, () => {
+      const { c, races, who, off } = together(n, ais, rtt, loss, 22);
+      expect(off.near).toBeLessThan(3);
+      expect(off.far).toBeLessThan(5);
+      expect(off.relayed).toBeLessThan(5);
       expect(races[1]!.me.dist).toBeGreaterThan(400);
-      agree(c, still, 0);
+      agree(c, who, 0);
     });
   }
-
   it('방장이 자리를 비운 동안의 AI 는 나중에 몰아서 계산해도 계속 계산한 것과 똑같이 달린다', () => {
     const grid = [0, 1, AI_ID, AI_ID + 1, AI_ID + 2];
     const run = (gaps: (t: number) => number) => {

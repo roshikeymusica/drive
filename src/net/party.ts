@@ -7,8 +7,8 @@ import { AI_ID, packCars, readCars, readParty, unwrapCars, wrapCars, type Gone, 
 import { Pulse } from './pulse';
 import { LEAD } from './session';
 
-/** 방에 들어올 수 있는 사람의 수. 5단계에서 12명으로 늘린다 */
-export const MAX_PEOPLE = 4;
+/** 방에 들어올 수 있는 사람의 수 */
+export const MAX_PEOPLE = 12;
 const HOST = 0;
 const QUIET = 2500; // 직접 이은 길에서 이만큼 소식이 없으면 방장에게 전해 달라고 한다 (ms)
 const REDIAL = 10000;

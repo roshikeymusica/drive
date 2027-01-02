@@ -31,8 +31,11 @@ const DT = 1 / 120;
 const LONGEST = 6; // 이보다 오래 멈췄으면 그만큼만 이어서 계산한다 (초). 5초면 모두와 연결이 끊긴다
 const PARKED: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 
-/** 한 사람의 컴퓨터와 이어진 것. 그 컴퓨터가 계산하는 차들과 주고받은 충돌 */
-interface Side { wire: Wire; hits: Knock[]; slow: boolean }
+/** 내 차의 상태를 보내는 간격: [이 거리까지(m), 간격(ms)]. 부딪힐 수 있는 차에게는 화면마다, 멀면 덜 자주 보낸다 */
+const EVERY = [[15, 14], [60, 30], [Infinity, 62]] as const;
+
+/** 한 사람의 컴퓨터와 이어진 것. 그 컴퓨터가 계산하는 차들과 주고받은 충돌. sentAt 은 마지막으로 보낸 때 */
+interface Side { wire: Wire; hits: Knock[]; slow: boolean; sentAt: number }
 
 /**
  * 여러 컴퓨터가 나눠 계산하는 레이스의 차들. 사람은 자기 차만, 방장은 AI 까지 계산하고,
@@ -63,9 +66,11 @@ export class PartyField implements Rivals {
       const remote = new Remote(race, ground, t, who, race.course.grid(grid.indexOf(id)));
       this.remotes.set(id, { remote, peer });
       this.ids.set(remote.rival, id);
-      if (!this.sides.has(peer)) this.sides.set(peer, { wire: new Wire(), hits: [], slow: false });
+      if (!this.sides.has(peer)) this.sides.set(peer, { wire: new Wire(), hits: [], slow: false, sentAt: -Infinity });
     };
-    for (const id of people) add(id, id, { name: o.name(id), color: COLORS[id % COLORS.length]! });
+    // 번호는 12를 넘을 수 있으니, 이번 판에서 몇 번째 사람인지로 색을 정한다. 모두의 화면에서 같다
+    const order = grid.filter((id) => id < AI_ID).sort((a, b) => a - b);
+    for (const id of people) add(id, id, { name: o.name(id), color: COLORS[order.indexOf(id)]! });
     const alone = people.length === 0;
     this.ai = o.host && ais.length && o.level ? new Field(race, ground, t, o.seed, o.level, ais.length, {
       slots: ais.map((id) => grid.indexOf(id)), crash: o.crash, ...(!alone && { grace: GRACE, others: () => this.present }),
@@ -116,6 +121,17 @@ export class PartyField implements Rivals {
       if (r.remote.rival.racer.finish === null) this.race.drop(r.remote.rival.racer);
     }
     this.sides.delete(peer);
+  }
+
+  /** 그 사람에게 내 상태를 보낼 때가 됐는지. 보낼 때마다 부르고, 꼭 보내야 하면 must 로 알린다 */
+  due(peer: number, now: number, me: CarState, must = false): boolean {
+    const side = this.sides.get(peer);
+    const them = this.remotes.get(peer)?.remote.rival.car;
+    if (!side || !them) return false;
+    const gap = Math.hypot(them.x - me.x, them.z - me.z);
+    if (!must && now - side.sentAt < EVERY.find(([to]) => gap < to)![1]) return false;
+    side.sentAt = now;
+    return true;
   }
 
   /** 그 사람에게 보낼 상태. withAi 면 내가 계산하는 AI 도 담는다 */

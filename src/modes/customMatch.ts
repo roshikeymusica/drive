@@ -27,7 +27,6 @@ import { gapText, type Standing } from './standings';
 const AIS: readonly (Level | null)[] = [null, 'easy', 'normal', 'hard'];
 const SETTLE = 250; // 거리를 이만큼 더 바꾸지 않으면 결승선 자리를 찾는다 (ms)
 const TICK = 250;
-const SEND_EVERY = 14; // 내 차의 상태는 1초에 60번쯤 (ms)
 const AI_EVERY = 50; // AI 의 상태는 1초에 20번쯤 (ms)
 const HITCH = 0.15; // 화면이 이보다 오래 멈췄으면 AI 를 이어서 계산한다 (초)
 const FROZEN = 3500; // tick 이 이만큼 늦으면 브라우저가 게임을 멈췄던 것이다 (ms)
@@ -113,7 +112,6 @@ export class CustomMatch extends Match {
   private lateSaid = false;
   private closingSaid = false;
   private keys: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
-  private sentAt = 0;
   private aiAt = 0;
   private tableAt = 0;
   /** 통과한 뒤에 보고 있는 차와, 다음에 볼 차 */
@@ -476,7 +474,7 @@ export class CustomMatch extends Match {
     this.times.clear();
     this.gone.clear();
     this.names.clear();
-    this.sentAt = this.aiAt = this.tableAt = 0;
+    this.aiAt = this.tableAt = 0;
   }
 
   protected lineUp(course: Course): void {
@@ -554,15 +552,14 @@ export class CustomMatch extends Match {
     cars.away = false;
     for (const id of party.others) if (party.slow(id)) cars.setSlow(id);
     cars.sync(time);
-    if (!car || f.now - this.sentAt < SEND_EVERY) return;
-    this.sentAt = f.now;
+    if (!car) return;
     const withAi = this.host && f.now - this.aiAt >= AI_EVERY;
     if (withAi) this.aiAt = f.now;
-    this.cast(time, car, withAi);
+    this.cast(f.now, time, car, withAi);
   }
-  private cast(time: number, car: CarState, withAi: boolean): void {
-    const { party, cars, entry } = this;
-    for (const id of party!.others) if (entry!.grid.includes(id)) party!.cast(id, cars!.packet(id, time, car, this.keys, withAi));
+  private cast(now: number, time: number, car: CarState, withAi: boolean): void {
+    const { party, cars } = this;
+    for (const id of party!.others) if (cars!.due(id, now, car, withAi)) party!.cast(id, cars!.packet(id, time, car, this.keys, withAi));
   }
 
   /** 방장의 화면이 가려져 있는 동안에도 AI 는 계속 달린다. 내 차는 그 자리에 서 있는다 */
@@ -582,7 +579,7 @@ export class CustomMatch extends Match {
       if (this.rows) return;
     }
     cars.sync(time);
-    this.cast(time, car, true);
+    this.cast(performance.now(), time, car, true);
   }
 
   /** 모든 차를 한 번씩 계산한 뒤마다 부른다. 여럿이면 시계를 맞출 때 한다 */
