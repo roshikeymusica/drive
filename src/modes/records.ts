@@ -1,6 +1,7 @@
 import { MAX_SEED } from './route';
 
-const STORE = 'drive.records';
+/** 길 모양이 바뀌기 전의 기록은 'drive.records' 에 그대로 남아 있다. 맵이 달라서 견줄 수 없으니 읽지도 지우지도 않는다 */
+const STORE = 'drive.records.2';
 const KEEP = 3;
 
 /** 걸린 시간(초)과 달린 맵의 시드 */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seedFromText } from '../src/core/random';
 import { CHUNK, LOD_CELLS, generateChunk } from '../src/world/gen/chunk';
-import { MAP_STYLES } from '../src/world/gen/mapStyle';
+import { MAP_STYLES, SECTION_KINDS } from '../src/world/gen/mapStyle';
 import { Road, bankOf } from '../src/world/gen/road';
 import { GRASS_STRIDE, generateGrass } from '../src/world/gen/grass';
 import { BUSHES, CLIFFS, CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, cliffPoint, plantAt } from '../src/world/gen/plants';
@@ -95,7 +95,7 @@ describe('도로', () => {
         }
       }
     }
-    expect([...kinds].sort()).toEqual(['drift', 'gentle', 'medium', 's', 'straight']);
+    expect([...kinds].sort()).toEqual([...SECTION_KINDS].sort());
   });
 
   it('구간 이음새가 매끄럽다', () => {

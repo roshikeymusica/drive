@@ -1,6 +1,7 @@
 import { RACE } from '../../config/race';
 import { clamp, lerp } from '../../core/math';
-import { SEGMENT, type Road } from './road';
+import type { Road } from './road';
+import { SEGMENT } from './segments';
 import { LANE_WIDTH } from './width';
 
 const found = new WeakMap<Road, number>();
@@ -9,9 +10,10 @@ const found = new WeakMap<Road, number>();
 export function finishZ(road: Road): number {
   let best = found.get(road);
   if (best !== undefined) return best;
-  best = RACE.finish[0];
+  const gate = road.border(RACE.finish.gate);
+  best = gate - RACE.finish.from;
   let least = Infinity;
-  for (let z: number = RACE.finish[0]; z <= RACE.finish[1]; z += 5) {
+  for (let z = best; z <= gate - RACE.finish.to; z += 5) {
     let bend = 0;
     for (let a = -60; a <= 60; a += 6) bend = Math.max(bend, Math.abs(road.nearest(road.xAt(z + a), z + a, 5)!.curvature));
     if (bend < least - 1e-9) {

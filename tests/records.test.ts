@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Records } from '../src/modes/records';
 
 function store(first?: string) {
-  const data = new Map<string, string>(first === undefined ? [] : [['drive.records', first]]);
+  const data = new Map<string, string>(first === undefined ? [] : [['drive.records.2', first]]);
   return () => ({
     getItem: (k: string) => data.get(k) ?? null,
     setItem: (k: string, v: string) => { data.set(k, v); },
@@ -11,6 +11,17 @@ function store(first?: string) {
 }
 
 describe('최고 기록', () => {
+  it('길이 바뀌기 전의 옛 기록은 섞지 않고, 모두 지워도 그대로 둔다', () => {
+    const old = JSON.stringify([{ time: 150, seed: '옛날' }]);
+    const s = store()();
+    s.setItem('drive.records', old);
+    const r = new Records(() => s);
+    expect(r.load()).toEqual([]);
+    r.add(180, 'a');
+    r.clear();
+    expect(s.getItem('drive.records')).toBe(old);
+  });
+
   it('빠른 순서로 3개만 남고, 몇 위인지 알려 준다', () => {
     const s = store();
     const r = new Records(s);

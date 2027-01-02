@@ -1,6 +1,6 @@
 import { lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
-import { SEGMENT } from './road';
+import { SEGMENT, borderAt } from './segments';
 import type { Terrain } from './terrain';
 import { FLAT_HALF } from './width';
 
@@ -33,14 +33,14 @@ export function junctionAt(seed: number, k: number): Junction | null {
   const first = order.splice(a, 1)[0]!;
   const second = order.splice(hash(seed, block, 1, 201) < 0.5 ? 0 : 1, 1)[0]!;
   const kind = JUNCTIONS[[first, second, order[0]!][at]!]!;
-  return { kind, z: k * SEGMENT + CENTER, half: HALF[kind] };
+  return { kind, z: borderAt(seed, k) + CENTER, half: HALF[kind] };
 }
 
 /** 그 z 근처의 터널, 다리, 휴게소 */
 export function junctionNear(seed: number, z: number): Junction | null {
   const k = Math.round((z - CENTER) / SEGMENT);
-  if (Math.abs(z - CENTER - k * SEGMENT) > REACH) return null;
-  return junctionAt(seed, k);
+  const j = junctionAt(seed, k);
+  return j && Math.abs(z - j.z) <= REACH ? j : null;
 }
 
 /** 안으로 들어온 깊이(m). 밖이면 음수 */
@@ -117,8 +117,10 @@ export function lotsAt(t: Terrain, k: number): Lot[] {
     return true;
   };
 
-  const base = k * SEGMENT;
-  const center = base + (k === 0 ? lerp(420, 620, rnd(0, 0)) : lerp(650, 1750, rnd(0, 0)));
+  const base = t.road.border(k);
+  /** 구간이 짧거나 길면 그만큼 당기거나 민다 */
+  const along = (t.road.border(k + 1) - base) / SEGMENT;
+  const center = base + (k === 0 ? lerp(420, 620, rnd(0, 0)) : lerp(650, 1750, rnd(0, 0)) * along);
   const count = 3 + Math.floor(rnd(0, 1) * 3);
   for (let i = 1; i < 26 && out.length < count; i++) {
     const kind = HOUSES[Math.floor(rnd(i, 2) * 3)]!;
@@ -128,7 +130,7 @@ export function lotsAt(t: Terrain, k: number): Lot[] {
   if (rnd(0, 6) < 0.62 || k === 0) {
     // 바다로 튀어나온 끝을 찾는다
     for (let i = 30; i < 62; i++) {
-      const z = base + lerp(k === 0 ? 800 : 300, 2150, rnd(i, 7));
+      const z = base + lerp(k === 0 ? 800 : 300, 2150, rnd(i, 7)) * along;
       const d = -lerp(40, 111, rnd(i, 8));
       const s = t.road.spot(z);
       const beyond = t.natural(s.x + Math.cos(s.heading) * (d - 34), s.z - Math.sin(s.heading) * (d - 34));

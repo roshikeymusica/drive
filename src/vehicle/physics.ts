@@ -36,6 +36,8 @@ export interface Ground {
   paved(x: number, z: number, y?: number): boolean;
   /** 가드레일, 난간, 터널 벽에 파고들었으면 밀어낼 방향(단위 벡터)과 깊이 */
   rail(x: number, z: number, y?: number): RailHit | null;
+  /** 차가 뜨는 언덕에서 땅이 아래로 굽은 정도(1/m). 다른 곳은 0 */
+  crest?(z: number): number;
 }
 const FLAT: Ground = { height: () => 0, paved: () => true, rail: () => null };
 
@@ -241,8 +243,9 @@ function touchGround(c: CarState, t: Tuning, dt: number, ground: Ground): void {
   const h = ground.height(c.x, c.z, c.y);
   c.vy -= t.gravity * dt;
   c.y += c.vy * dt;
-  // 땅에 닿았거나, 달리던 중 살짝 뜬 정도면 땅에 붙인다
-  if (c.y <= h || (c.grounded && c.y - h < 0.06)) {
+  // 땅에 닿았거나, 달리던 중 살짝 뜬 정도면 땅에 붙인다. 뜨는 언덕을 중력이 못 붙잡을 만큼 빠르게 넘을 때는 그대로 뜬다
+  const thrown = (ground.crest?.(c.z) ?? 0) * (c.vx * c.vx + c.vz * c.vz) > t.gravity;
+  if (c.y <= h || (c.grounded && !thrown && c.y - h < 0.06)) {
     c.y = h;
     c.vy = clamp((h - before) / dt, -40, 12);
     // 레일에 밀려 옆으로 옮겨진 만큼의 높이 차이로 튀어 오르지 않게 한다

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { inAir } from './atmosphere';
-import { SEGMENT } from './gen/road';
 import { STRUCTURES, structuresAt, type Structure, type StructureKind } from './gen/sites';
 import { Terrain } from './gen/terrain';
 import { BORE_SPRING, BORE_TOP, INSIDE_HALF } from './gen/width';
@@ -133,8 +132,8 @@ export class Structures {
     const planes = this.frustum.setFromProjectionMatrix(this.view).planes.slice(0, 4);
     for (const set of this.levels.values()) for (const b of set) b.n = 0;
     for (const b of this.shadows.values()) b.n = 0;
-    const first = Math.floor((ez + oz - VIEW) / SEGMENT);
-    const last = Math.floor((ez + oz + VIEW) / SEGMENT);
+    const first = this.terrain.road.indexAt(ez + oz - VIEW);
+    const last = this.terrain.road.indexAt(ez + oz + VIEW);
     for (const k of this.segments.keys()) if (k < first - 1 || k > last + 1) this.segments.delete(k);
     const { target, right, up, range } = sun;
     for (let k = first; k <= last; k++) {

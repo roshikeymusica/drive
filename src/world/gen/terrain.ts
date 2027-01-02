@@ -1,6 +1,6 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { fbm, noise1, noise2 } from '../../core/random';
-import { Road, SEGMENT, bankOf } from './road';
+import { Road, bankOf } from './road';
 import { LOT_BLEND, carve, depthIn, junctionNear, lotsAt, type Junction, type Lot } from './sites';
 import { FLAT_HALF, LOT_EDGE } from './width';
 
@@ -39,7 +39,7 @@ export class Terrain {
   }
   /** 그 자리를 마당으로 쓰는 집이나 등대 */
   lotAt(x: number, z: number, margin = 0): Lot | null {
-    return this.lots(Math.floor(z / SEGMENT)).find((l) => Math.hypot(x - l.x, z - l.z) < l.r + margin) ?? null;
+    return this.lots(this.road.indexAt(z)).find((l) => Math.hypot(x - l.x, z - l.z) < l.r + margin) ?? null;
   }
   junction(z: number): Junction | null {
     return junctionNear(this.seed, z);

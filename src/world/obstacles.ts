@@ -1,6 +1,6 @@
 import { CHUNK } from './gen/chunk';
 import { CLIFF_CELL, CLIFF_SHAPE, PLANT_CELL_SIZE, cliffAt, cliffPoint, isRock, isTree, plantAt, type Placed } from './gen/plants';
-import { SEGMENT, type RoadSegment } from './gen/road';
+import type { RoadSegment } from './gen/road';
 import { SOLIDS, structuresAt } from './gen/sites';
 import type { Box } from '../vehicle/boxPush';
 import { POLE_D, fixturesAt, type FixtureKind } from './gen/roadside';
@@ -78,7 +78,7 @@ export class Obstacles {
         if (o) keep(o);
       }
     }
-    const k = Math.floor(z / SEGMENT);
+    const k = this.terrain.road.indexAt(z);
     for (let i = k - 1; i <= k + 1; i++) for (const o of this.buildings(i)) if (Math.hypot(o.item.x - x, o.item.z - z) < o.radius + 6) out.push(o);
     const wx = Math.floor(x / CLIFF_CELL);
     const wz = Math.floor(z / CLIFF_CELL);

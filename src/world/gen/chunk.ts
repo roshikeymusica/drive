@@ -1,6 +1,6 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { hash, noise2 } from '../../core/random';
-import { SEGMENT, bankOf } from './road';
+import { bankOf } from './road';
 import { FIXTURES, beside, fixturesAt, polePair, type FixtureKind } from './roadside';
 import { BUSHES, CLIFFS, CLIFF_CELL, PLANT_CELL_SIZE, ROCKS, TREES, cliffAt, isTree, plantAt } from './plants';
 import { BORE_LENGTH, daylight, depthIn } from './sites';
@@ -256,9 +256,9 @@ function buildRoad(t: Terrain, x0: number, z0: number, lod: number, list: (k: Pr
   const cover: number[] = [];
   let covered = false;
   const idx: number[] = [];
-  const seg = t.road.segment(Math.floor(z0 / SEGMENT));
+  const seg = t.road.segment(t.road.indexAt(z0));
   const segs = [seg];
-  if ((seg.index + 1) * SEGMENT < z0 + CHUNK) segs.push(t.road.segment(seg.index + 1));
+  if (t.road.border(seg.index + 1) < z0 + CHUNK) segs.push(t.road.segment(seg.index + 1));
   const W = SECTION.length;
 
   for (const r of segs) {

@@ -8,7 +8,7 @@ import { collide } from '../src/vehicle/collision';
 import { createCar, stepCar } from '../src/vehicle/physics';
 import { Course, finishZ } from '../src/world/gen/course';
 import { generateChunk, CHUNK } from '../src/world/gen/chunk';
-import { depthIn, junctionNear } from '../src/world/gen/sites';
+import { depthIn, junctionAt, junctionNear } from '../src/world/gen/sites';
 import { Terrain } from '../src/world/gen/terrain';
 import { RAIL_D } from '../src/world/gen/width';
 import { Broken, Obstacles } from '../src/world/obstacles';
@@ -21,11 +21,11 @@ const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const course = (seed: number) => new Course(new Terrain(seed, true).road);
 
 describe('코스', () => {
-  it('길이는 9.5~10km 쯤이고, 결승선은 구조물에서 떨어져 있다', () => {
+  it('길이는 9~10km 쯤이고, 결승선은 구조물에서 떨어져 있다', () => {
     for (let i = 0; i < 40; i++) {
       const c = course(seedFromText(`코스${i}`));
-      expect(c.length).toBeGreaterThan(9300);
-      expect(c.length).toBeLessThan(10300);
+      expect(c.length).toBeGreaterThan(8800);
+      expect(c.length).toBeLessThan(10400);
       const z = finishZ(c.road);
       const j = junctionNear(c.road.seed, z);
       if (j) expect(depthIn(j, z)).toBeLessThan(-60);
@@ -83,7 +83,7 @@ describe('레이스 맵의 가드레일', () => {
     const spots = [0, 700, 1500, 3000, 5500, 8200, c.length];
     // 터널, 다리, 휴게소의 들머리, 가운데, 나가는 곳
     for (const k of [1, 2, 3]) {
-      const z = k * 2400 + 30;
+      const { z } = junctionAt(seed, k)!;
       const mid = c.at(ground.terrain.road.xAt(z), z);
       for (let o = -100; o <= 100; o += 20) spots.push(mid + o);
     }
@@ -190,7 +190,7 @@ describe('레이스 흐름', () => {
       }
       expect(race.phase).toBe('done');
       expect(hits).toBe(0);
-      expect(race.me.finish).toBeGreaterThan(150);
+      expect(race.me.finish).toBeGreaterThan(135);
       expect(race.me.finish).toBeLessThan(240);
     }
   });

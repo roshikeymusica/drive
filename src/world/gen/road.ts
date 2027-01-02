@@ -2,12 +2,13 @@ import { clamp, lerp, smoothstep } from '../../core/math';
 import { RACE } from '../../config/race';
 import { hash, noise1, stream } from '../../core/random';
 import { mapStyle, pickSection, type MapStyle, type SectionKind } from './mapStyle';
-import { depthIn, junctionNear, smax } from './sites';
+import { SEGMENT, borderAt } from './segments';
+import { depthIn, junctionAt, junctionNear, smax } from './sites';
 
 /**
  * 시드로 만드는 해안도로.
  *
- * 길은 큰 방향으로 항상 +Z 로 나아간다. z 를 SEGMENT 길이로 나눈 구간마다
+ * 길은 큰 방향으로 항상 +Z 로 나아간다. z 를 나눈 구간(segments.ts)마다
  * 시드와 구간 번호만으로 모양을 정하고, 구간이 만나는 곳의 위치, 방향, 굽은 정도를
  * 똑같이 맞춰 이어 붙인다. 그래서
  *  - 어느 구간부터 만들어도 같은 길이 나온다
@@ -15,7 +16,6 @@ import { depthIn, junctionNear, smax } from './sites';
  *
  * 좌우 거리 d 는 길 진행 방향의 왼쪽(언덕 쪽)이 +, 오른쪽(바다 쪽)이 -.
  */
-export const SEGMENT = 2400;
 const STEP = 4; // 길을 이루는 점 사이 거리
 const RAIL_GROUP = 8; // 가드레일은 이만큼씩 묶어서 켜고 끈다
 const START_STRAIGHT = 120;
@@ -30,7 +30,7 @@ const SHARP = 1 / 260;
 /** 급커브의 들머리와 끝으로 치는 곳 */
 const EDGE = 1 / 420;
 /** 레이스 코스가 지나가는 구간들(0부터) */
-const COURSE_SEGMENTS = Math.ceil(RACE.finish[1] / SEGMENT);
+const COURSE_SEGMENTS = RACE.finish.gate;
 /** 급커브가 모자란 코스를 다시 뽑아 보는 횟수 */
 const TAKES = 60;
 
@@ -49,29 +49,47 @@ export function sharpCorners(bend: ArrayLike<number>, sharp = SHARP): { from: nu
   return out;
 }
 
-/** 서서히 굽었다가 서서히 풀리는 한 번의 커브 (각도가 0이면 직선) */
+/**
+ * 차가 살짝 뜨는 언덕: 높이, 길이, 꼭대기 앞뒤로 곧게 두는 거리.
+ * 둘레를 dip 만큼 넓고 얕게 파서, 언덕 너머의 길이 다시 올라가며 내려앉을 곳이 미리 보인다.
+ */
+const HOP = { height: 1.3, length: 64, before: 190, after: 260, dip: 5, width: 440 } as const;
+/** 언덕을 두지 않는 곳: 출발선에서 이만큼 안쪽, 구간의 끝(구조물과 결승선)에서 이만큼 안쪽 */
+const HOP_START = 700;
+const HOP_END = 560;
+
+/** 서서히 굽었다가 서서히 풀리는 한 번의 커브 (각도가 0이면 직선). into 와 out 은 굽고 풀리는 데 걸리는 거리 */
 interface Piece {
   len: number;
-  ramp: number;
+  into: number;
+  out: number;
   curvature: number;
 }
 
-const straight = (len: number): Piece => ({ len, ramp: 0, curvature: 0 });
+const straight = (len: number): Piece => ({ len, into: 0, out: 0, curvature: 0 });
 
 function turn(angle: number, radius: number): Piece {
   const arc = Math.abs(angle) * radius;
   const ramp = Math.min(clamp(radius * 0.35, 30, 90), arc);
-  return { len: arc + ramp, ramp, curvature: Math.sign(angle) / radius };
+  return { len: arc + ramp, into: ramp, out: ramp, curvature: Math.sign(angle) / radius };
+}
+
+/** 들어갈 때는 완만하고 갈수록 조여들다가, 가장 급한 곳을 지나면 금방 풀리는 커브. radius 는 가장 급한 곳 */
+function tighten(angle: number, radius: number): Piece {
+  const arc = Math.abs(angle) * radius;
+  const out = 45;
+  const into = Math.min(240, 2 * arc - out - 30);
+  return { len: arc + (into + out) / 2, into, out, curvature: Math.sign(angle) / radius };
 }
 
 /** 조각 안에서 u 미터 갔을 때까지 꺾인 각도 */
 function turned(p: Piece, u: number): number {
   if (p.curvature === 0) return 0;
   const S = (t: number) => t * t * t - (t * t * t * t) / 2;
-  const { ramp: r, len } = p;
-  if (u < r) return p.curvature * r * S(u / r);
-  if (u <= len - r) return p.curvature * (r / 2 + u - r);
-  return p.curvature * (len - r - r * S((len - u) / r));
+  const { into, out, len } = p;
+  if (u < into) return p.curvature * into * S(u / into);
+  if (u <= len - out) return p.curvature * (u - into / 2);
+  return p.curvature * (len - into / 2 - out / 2 - out * S((len - u) / out));
 }
 
 /** 구간 종류별 모양. 좌우로 꺾은 각도의 합은 항상 0이라 끝나면 다시 큰 방향을 본다. */
@@ -99,6 +117,22 @@ function section(kind: SectionKind, side: number, rnd: () => number): Piece[] {
       const link = range(20, 70);
       return [turn(a, range(140, 190)), straight(link), turn(-2 * a, range(88, 118)), straight(link), turn(a, range(140, 190))];
     }
+    case 'tighten': {
+      const a = side * range(36, 44) * RAD;
+      return [turn(a, range(220, 320)), straight(range(20, 60)), tighten(-2 * a, range(95, 125)), straight(range(20, 50)), turn(a, range(200, 300))];
+    }
+    case 'sweep': {
+      const a = side * range(38, 48) * RAD;
+      return [turn(a, range(260, 340)), turn(-2 * a, range(230, 350)), turn(a, range(260, 340))];
+    }
+    case 'zigzag': {
+      const a = side * range(13, 18) * RAD;
+      const r = range(95, 120);
+      const links = Array.from({ length: 3 + Math.floor(rnd() * 3) }, (_, i) => turn(i % 2 ? 2 * a : -2 * a, r));
+      return [turn(a, r), ...links, turn(links.length % 2 ? a : -a, r)];
+    }
+    case 'hop':
+      return [straight(HOP.before + HOP.after)]; // 자리를 찾느라 앞을 더 길게 잡기도 한다 (build)
   }
 }
 
@@ -139,6 +173,8 @@ export interface RoadSegment {
   /** 차선 무늬용 거리. 구간 끝이 점선 간격(12m)의 배수라 이음새가 안 보인다 */
   readonly s: Float64Array;
   readonly kinds: readonly SectionKind[];
+  /** 차가 뜨는 언덕 꼭대기의 z */
+  readonly hops: readonly number[];
 }
 
 export interface RoadHit {
@@ -153,11 +189,19 @@ export interface RoadHit {
   curvature: number;
 }
 
+/** 뜨는 언덕과 그 둘레 때문에 길이 높아지거나 낮아진 만큼 */
+function hopHeight(hops: readonly number[], z: number): number {
+  const bell = (d: number, length: number) => (Math.abs(d) < length / 2 ? 0.5 + 0.5 * Math.cos((d / length) * 2 * Math.PI) : 0);
+  let y = 0;
+  for (const top of hops) y += HOP.height * bell(z - top, HOP.length) - HOP.dip * bell(z - top, HOP.width);
+  return y;
+}
+
 /** 이 구간에서 출발선과 결승선 사이에 있는 급커브의 길이. 길을 재는 자리가 조금 달라도 모자라지 않게 깐깐하게 센다 */
-function sharpLength(seg: RoadSegment): number {
+function sharpLength(seg: RoadSegment, finish: number): number {
   let sum = 0;
   for (const { from, to } of sharpCorners(seg.curvature, SHARP * 1.03)) {
-    for (let i = from + 1; i < to - 1; i++) if (seg.z[i]! > RACE.start && seg.z[i]! < RACE.finish[0]) sum += seg.s[i + 1]! - seg.s[i]!;
+    for (let i = from + 1; i < to - 1; i++) if (seg.z[i]! > RACE.start && seg.z[i]! < finish) sum += seg.s[i + 1]! - seg.s[i]!;
   }
   return sum;
 }
@@ -171,6 +215,7 @@ export class Road {
   railNeeded: (x: number, z: number, heading: number, y: number) => boolean = () => false;
   private readonly rails = new Map<number, Uint8Array>();
   private readonly lifts = new Map<number, number>();
+  private readonly borders = new Map<number, number>();
 
   readonly style: MapStyle;
   /** 레이스 코스를 몇 번째로 뽑은 것을 쓰는지 */
@@ -180,19 +225,57 @@ export class Road {
     this.style = mapStyle(seed);
   }
 
+  /** 구간 k 가 시작하는 z */
+  border(k: number): number {
+    let z = this.borders.get(k);
+    if (z === undefined) {
+      if (this.borders.size > 200) this.borders.clear();
+      this.borders.set(k, (z = borderAt(this.seed, k)));
+    }
+    return z;
+  }
+  /** z 가 들어 있는 구간 */
+  indexAt(z: number): number {
+    const k = Math.floor(z / SEGMENT);
+    if (z < this.border(k)) return k - 1;
+    return z >= this.border(k + 1) ? k + 1 : k;
+  }
+
   /** 길의 높이. z 만으로 정해진다 */
   elevation(z: number): number {
-    const y = this.hills(z);
+    return this.slope(z) + hopHeight(this.segment(this.indexAt(z)).hops, z);
+  }
+
+  /** 뜨는 언덕의 꼭대기 근처에서 길이 아래로 굽은 정도(1/m). 다른 곳은 0 */
+  crest(z: number): number {
+    for (const top of this.segment(this.indexAt(z)).hops) {
+      const u = (z - top) / HOP.length;
+      if (Math.abs(u) < 0.25) return HOP.height * 0.5 * ((2 * Math.PI) / HOP.length) ** 2 * Math.cos(u * 2 * Math.PI);
+    }
+    return 0;
+  }
+
+  /** 뜨는 언덕을 뺀 높이 */
+  private slope(z: number): number {
     // 다리가 놓일 곳은 아치가 들어갈 높이(25~32m)가 되게 길을 완만하게 올리거나 내린다
     const k = Math.round(z / SEGMENT);
+    let y = this.hills(z);
+    for (let i = k - 1; i <= k + 1; i++) {
+      const lift = this.liftAt(i);
+      if (lift) y += lift * (1 - smoothstep(60, 1150, Math.abs(z - this.border(i) - 30)));
+    }
+    return smax(y, LOWEST, 4);
+  }
+
+  private liftAt(k: number): number {
     let lift = this.lifts.get(k);
     if (lift === undefined) {
-      const j = junctionNear(this.seed, k * SEGMENT + 30);
+      const j = junctionAt(this.seed, k);
       lift = j?.kind === 'bridge' ? clamp(this.hills(j.z), 25, 32) - this.hills(j.z) : 0;
       if (this.lifts.size > 200) this.lifts.clear();
       this.lifts.set(k, lift);
     }
-    return smax(lift ? y + lift * (1 - smoothstep(60, 1150, Math.abs(z - k * SEGMENT - 30))) : y, LOWEST, 4);
+    return lift;
   }
 
   private hills(z: number): number {
@@ -202,7 +285,7 @@ export class Road {
 
   /** 그 z 에서 길 중심의 자리 */
   spot(z: number): { x: number; y: number; z: number; heading: number } {
-    const seg = this.segment(Math.floor(z / SEGMENT));
+    const seg = this.segment(this.indexAt(z));
     const i = this.find(seg, z);
     const t = clamp((z - seg.z[i]!) / (seg.z[i + 1]! - seg.z[i]!), 0, 1);
     return { x: lerp(seg.x[i]!, seg.x[i + 1]!, t), y: lerp(seg.y[i]!, seg.y[i + 1]!, t), z, heading: lerp(seg.heading[i]!, seg.heading[i + 1]!, t) };
@@ -236,7 +319,7 @@ export class Road {
     let most = -1;
     for (let take = 0; take < TAKES && most < RACE.minSharp; take++) {
       let sum = 0;
-      for (let i = 0; i < COURSE_SEGMENTS; i++) sum += sharpLength(this.build(i, take));
+      for (let i = 0; i < COURSE_SEGMENTS; i++) sum += sharpLength(this.build(i, take), this.border(COURSE_SEGMENTS) - RACE.finish.from);
       if (sum <= most) continue;
       most = sum;
       best = take;
@@ -250,21 +333,31 @@ export class Road {
     const shift = this.anchor(k + 1) - from;
     const pieces: Piece[] = [straight(START_STRAIGHT)];
     const kinds: SectionKind[] = [];
+    const hops: number[] = [];
+    const z0 = this.border(k);
+    const long = this.border(k + 1) - z0;
     let usedZ = START_STRAIGHT;
     let usedX = 0;
-    for (let tries = 0; tries < 8; tries++) {
+    for (let tries = 0; tries < 12; tries++) {
       const kind = pickSection(this.style, rnd());
       const need = shift - usedX;
       const coin = rnd() < 0.5 ? -1 : 1;
-      const part = section(kind, Math.abs(need) > 70 ? Math.sign(need) : coin, rnd);
+      let part = section(kind, Math.abs(need) > 70 ? Math.sign(need) : coin, rnd);
+      if (kind === 'hop') {
+        if (hops.length === 2) continue; // 언덕만 이어지지 않게 한다
+        const top = this.hopSpot(z0 + usedZ + HOP.before, k === 0 ? HOP_START : 0, z0 + long - HOP_END);
+        if (top === null) continue;
+        hops.push(top);
+        part = [straight(top - z0 - usedZ + HOP.after)];
+      }
       const size = walk(part, Math.ceil(part.reduce((n, p) => n + p.len, 0) / 2));
-      if (usedZ + size.z > SEGMENT - 60) continue; // 안 들어가면 다른 종류를 뽑아 본다
+      if (usedZ + size.z > long - 60) continue; // 안 들어가면 다른 종류를 뽑아 본다
       pieces.push(...part);
       kinds.push(kind);
       usedZ += size.z;
       usedX += size.x;
     }
-    pieces.push(straight(SEGMENT - usedZ));
+    pieces.push(straight(long - usedZ));
 
     const total = pieces.reduce((n, p) => n + p.len, 0);
     const steps = Math.round(total / STEP);
@@ -276,18 +369,17 @@ export class Road {
     const s = new Float64Array(count);
     const heading = new Float64Array(count);
     const curvature = new Float64Array(count);
-    const z0 = k * SEGMENT;
     const fix = shift - end.x;
     for (let i = 0; i < count; i++) {
       const t = clamp((z[i]! / end.z), 0, 1);
       // 남는 좌우 차이는 구간 전체에 걸쳐 아주 완만하게 나눠 메운다
       x[i] = from + x[i]! + fix * t * t * t * (t * (t * 6 - 15) + 10);
-      z[i] = z0 + t * SEGMENT;
+      z[i] = z0 + t * long;
     }
-    z[steps] = (k + 1) * SEGMENT;
+    z[steps] = z0 + long;
     x[steps] = this.anchor(k + 1);
     for (let i = 0; i < count; i++) {
-      y[i] = this.elevation(z[i]!);
+      y[i] = this.slope(z[i]!) + hopHeight(hops, z[i]!);
       if (i > 0) s[i] = s[i - 1]! + Math.hypot(x[i]! - x[i - 1]!, z[i]! - z[i - 1]!);
       if (i > 0 && i < steps) heading[i] = Math.atan2(x[i + 1]! - x[i - 1]!, z[i + 1]! - z[i - 1]!);
     }
@@ -297,7 +389,23 @@ export class Road {
     const length = s[steps]!;
     const scale = (Math.round(length / 12) * 12) / length;
     for (let i = 0; i < count; i++) s[i]! *= scale;
-    return { index: k, count, x, z, y, heading, curvature, s, kinds };
+    return { index: k, count, x, z, y, heading, curvature, s, kinds, hops };
+  }
+
+  /** from 부터 200m 안에서 언덕 꼭대기를 둘 수 있는 첫 자리. 없으면 null */
+  private hopSpot(from: number, least: number, most: number): number | null {
+    for (let top = from; top <= from + 200; top += 25) if (top >= least && top <= most && this.landingSeen(top)) return top;
+    return null;
+  }
+
+  /** 90m 앞에서 보았을 때, 언덕 꼭대기에 가려지지 않고 내려앉을 곳이 보이는 자리인지 */
+  private landingSeen(top: number): boolean {
+    if (this.slope(top) < LOWEST + HOP.dip + 2) return false; // 둘레를 파도 바다보다 높아야 한다
+    const y = (d: number) => this.slope(top + d) + hopHeight([top], top + d);
+    const eye = y(-90) + 1.9;
+    const rise = (y(0) - eye) / 90;
+    for (let d = 60; d <= 140; d += 20) if (y(0) + rise * d > y(d)) return false;
+    return true;
   }
 
   /** z 이하인 마지막 점의 번호 */
@@ -314,7 +422,7 @@ export class Road {
 
   /** 그 z 에서 길 중심의 x */
   xAt(z: number): number {
-    const seg = this.segment(Math.floor(z / SEGMENT));
+    const seg = this.segment(this.indexAt(z));
     const i = this.find(seg, z);
     const t = clamp((z - seg.z[i]!) / (seg.z[i + 1]! - seg.z[i]!), 0, 1);
     return lerp(seg.x[i]!, seg.x[i + 1]!, t);
@@ -326,8 +434,8 @@ export class Road {
     if (Math.abs(x - this.xAt(z)) > range * 1.9) return null;
     let best = range * range;
     let hit: { seg: RoadSegment; i: number; t: number } | null = null;
-    const k1 = Math.floor((z + range) / SEGMENT);
-    for (let k = Math.floor((z - range) / SEGMENT); k <= k1; k++) {
+    const k1 = this.indexAt(z + range);
+    for (let k = this.indexAt(z - range); k <= k1; k++) {
       const seg = this.segment(k);
       for (let i = this.find(seg, z - range); i < seg.count - 1 && seg.z[i]! <= z + range; i++) {
         const ax = seg.x[i]!;

@@ -3,7 +3,8 @@ import { defaultTuning } from '../src/config/tuning';
 import { collide } from '../src/vehicle/collision';
 import { createCar } from '../src/vehicle/physics';
 import { CHUNK, generateChunk } from '../src/world/gen/chunk';
-import { SEGMENT, bankOf } from '../src/world/gen/road';
+import { bankOf } from '../src/world/gen/road';
+import { SEGMENT } from '../src/world/gen/segments';
 import { depthIn, junctionAt } from '../src/world/gen/sites';
 import { BRIDGE_WALL, LANE_WIDTH, PAVED_HALF, RAIL_D, TUNNEL_WALL } from '../src/world/gen/width';
 import { Broken, Obstacles } from '../src/world/obstacles';
@@ -87,8 +88,8 @@ it('터널 앞뒤의 기운 길가에서 땅이 지워지지 않는다', () => {
     for (const cz of [Math.floor((j.z - j.half) / CHUNK), Math.floor((j.z + j.half) / CHUNK)]) {
       const mid = Math.floor(t.road.xAt((cz + 0.5) * CHUNK) / CHUNK);
       for (const cx of [mid - 1, mid, mid + 1]) {
-        const { positions, bore } = generateChunk(t, cx, cz, 0).ground!;
-        if (!bore) continue;
+        const { positions, bore } = generateChunk(t, cx, cz, 0).ground ?? {}; // 물속뿐인 청크에는 땅이 없다
+        if (!positions || !bore) continue;
         for (let v = 0; v < 65 * 65; v++) {
           const z = cz * CHUNK + positions[v * 3 + 2]!;
           if (depthIn(j, z) > -8 || Math.abs(bore[v * 2]!) > 14) continue;

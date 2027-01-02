@@ -1,7 +1,7 @@
 import type { Ground, RailHit } from '../vehicle/physics';
 import { lerp } from '../core/math';
 import { CHUNK, LOD_CELLS } from './gen/chunk';
-import { SEGMENT, bankOf, type RoadHit } from './gen/road';
+import { bankOf, type RoadHit } from './gen/road';
 import { daylight, depthIn } from './gen/sites';
 import { Terrain } from './gen/terrain';
 import { BRIDGE_WALL, CROWN, INSIDE_HALF, LANE, LOT_EDGE, PAVED_HALF, RAIL_D, SHOULDER, TUNNEL_WALL, WALK } from './gen/width';
@@ -43,6 +43,10 @@ export class WorldGround implements Ground {
     const surface = hit.y - bankOf(hit.curvature) * hit.d;
     if (y !== undefined && (y < surface - 3 || (j.kind === 'tunnel' && y > surface + CROWN - 1.5))) return null;
     return { hit, surface, inside, kind: j.kind };
+  }
+
+  crest(z: number): number {
+    return this.terrain.road.crest(z);
   }
 
   /** 휴게소 마당 */
@@ -155,7 +159,7 @@ export class WorldGround implements Ground {
   }
 
   private pointAt(z: number): { x: number; z: number; heading: number } {
-    const seg = this.terrain.road.segment(Math.floor(z / SEGMENT));
+    const seg = this.terrain.road.segment(this.terrain.road.indexAt(z));
     let i = 0;
     while (i < seg.count - 2 && seg.z[i + 1]! <= z) i++;
     return { x: seg.x[i]!, z: seg.z[i]!, heading: seg.heading[i]! };

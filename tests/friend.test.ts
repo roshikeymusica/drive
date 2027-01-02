@@ -83,7 +83,8 @@ function talk(wire: Wire, versions = ['1', '1'], names = ['가', '나']) {
   return { sessions, logs, fields, wait };
 }
 
-const seed = seedFromText('노을');
+// 충돌 사례들은 이 시드의 855m 부터 이어지는 길(왼쪽 커브 다음에 오른쪽 커브)에 맞춰 짰다
+const seed = seedFromText('road51');
 const ground = new WorldGround(seed, true);
 const course = new Course(ground.terrain.road);
 const tuning = defaultTuning();
@@ -200,11 +201,12 @@ function race(rtt: number, loss: number, spots: [Spot, Spot], plans: [Plan, Plan
 
 describe('친구와의 충돌', () => {
   const LINES: [number, number][] = [[20, 0], [80, 0], [150, 0], [20, 0.02], [80, 0.02], [150, 0.02]];
+  const AT = 855;
   const CASES: { name: string; spots: [Spot, Spot]; plans: [Plan, Plan]; seconds: number }[] = [
-    { name: '나란히 비비기', seconds: 5, spots: [{ s: 900, d: -1.75, v: 38 }, { s: 900.6, d: -5.25, v: 38 }], plans: [() => ({ d: -1.75, throttle: 0.6 }), (t) => ({ d: t < 3 ? -2.2 : -6, throttle: 0.6 })] },
-    { name: '뒤에서 박기', seconds: 3, spots: [{ s: 915, d: -5.25, v: 22 }, { s: 900, d: -5.1, v: 40 }], plans: [() => ({ d: -5.25, throttle: 0.3 }), () => ({ d: -5.25, throttle: 0.3 })] },
-    { name: '갑자기 끼어들며 스치기', seconds: 3, spots: [{ s: 903.6, d: -1.75, v: 40 }, { s: 900, d: -5.25, v: 42 }], plans: [() => ({ d: -1.75, throttle: 0.5 }), (t) => ({ d: t < 0.35 ? -5.25 : t < 0.9 ? 4 : -7, throttle: 0.5 })] },
-    { name: '가드레일로 밀기', seconds: 5, spots: [{ s: 900, d: -8.5, v: 35 }, { s: 900.4, d: -5, v: 35 }], plans: [() => ({ d: -8.5, throttle: 0.6 }), (t) => ({ d: t < 3 ? -10 : -3, throttle: 0.6 })] },
+    { name: '나란히 비비기', seconds: 5, spots: [{ s: AT + 0, d: -1.75, v: 38 }, { s: AT + 0.6, d: -5.25, v: 38 }], plans: [() => ({ d: -1.75, throttle: 0.6 }), (t) => ({ d: t < 3 ? -2.2 : -6, throttle: 0.6 })] },
+    { name: '뒤에서 박기', seconds: 3, spots: [{ s: AT + 15, d: -5.25, v: 22 }, { s: AT + 0, d: -5.1, v: 40 }], plans: [() => ({ d: -5.25, throttle: 0.3 }), () => ({ d: -5.25, throttle: 0.3 })] },
+    { name: '갑자기 끼어들며 스치기', seconds: 3, spots: [{ s: AT + 3.6, d: -1.75, v: 40 }, { s: AT + 0, d: -5.25, v: 42 }], plans: [() => ({ d: -1.75, throttle: 0.5 }), (t) => ({ d: t < 0.35 ? -5.25 : t < 0.9 ? 4 : -7, throttle: 0.5 })] },
+    { name: '가드레일로 밀기', seconds: 5, spots: [{ s: AT + 0, d: -8.5, v: 35 }, { s: AT + 0.4, d: -5, v: 35 }], plans: [() => ({ d: -8.5, throttle: 0.6 }), (t) => ({ d: t < 3 ? -10 : -3, throttle: 0.6 })] },
   ];
   for (const c of CASES) {
     it(c.name, () => {
